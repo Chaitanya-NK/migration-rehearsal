@@ -16,7 +16,8 @@ import (
 
 // fakeQueue hands out one job and writes down what happens to it.
 type fakeQueue struct {
-	attempt int // of the job; 0 when there is no job
+	attempt int  // of the job; 0 when there is no job
+	safer   bool // whether the user wants a safer version
 	extend  error
 	story   []string
 }
@@ -30,7 +31,8 @@ func (q *fakeQueue) Claim(_ context.Context, worker string, _ time.Duration) (*a
 	if q.attempt == 0 {
 		return nil, nil //nolint:nilnil // documented on the port
 	}
-	job := &app.Job{WorkerID: worker, Attempt: q.attempt}
+	job := &app.Job{WorkerID: worker, Attempt: q.attempt, Rehearsal: rehearsal.Rehearsal{ID: "original"}}
+	job.Settings.Safer = q.safer
 	q.attempt = 0
 	return job, nil
 }
@@ -47,7 +49,10 @@ func (q *fakeQueue) Append(_ context.Context, _ app.Job, e rehearsal.Event) erro
 	return q.note("event %s", e.Text)
 }
 
-func (q *fakeQueue) Finish(_ context.Context, _ app.Job, r rehearsal.Report) error {
+func (q *fakeQueue) Finish(_ context.Context, _ app.Job, r rehearsal.Report, next *rehearsal.Rehearsal) error {
+	if next != nil {
+		return q.note("finished %s, next %s of %s: %s", r.Verdict, next.ID, next.SaferOf, next.MigrationSQL)
+	}
 	return q.note("finished %s", r.Verdict)
 }
 
@@ -75,7 +80,7 @@ func (r fakeRehearser) Rehearse(ctx context.Context, _ rehearsal.Spec, on func(r
 	case <-ctx.Done():
 		return rehearsal.Report{}, fmt.Errorf("stopped: %w", ctx.Err())
 	case <-time.After(r.takes):
-		return rehearsal.Report{Verdict: rehearsal.VerdictRisky}, r.err
+		return rehearsal.Report{Verdict: rehearsal.VerdictRisky, Safer: &rehearsal.Safer{SQL: "better"}}, r.err
 	}
 }
 
@@ -88,6 +93,7 @@ func TestWorker(t *testing.T) {
 	}{
 		"nothing to do":      {fakeQueue{}, fakeRehearser{}, nil},
 		"finishes":           {fakeQueue{attempt: 1}, fakeRehearser{takes: time.Minute}, []string{"finished risky"}},
+		"safer version":      {fakeQueue{attempt: 1, safer: true}, fakeRehearser{}, []string{"finished risky, next new of original: better"}},
 		"saves events first": {fakeQueue{attempt: 1}, fakeRehearser{says: "hello"}, []string{"event hello", "finished risky"}},
 		"docker is missing":  {fakeQueue{attempt: 1}, fakeRehearser{ready: broken}, nil},
 		"cannot clean up":    {fakeQueue{attempt: 1}, fakeRehearser{clean: broken}, nil},
@@ -114,7 +120,7 @@ func TestWorker(t *testing.T) {
 				defer cancel()
 				err := app.Worker{
 					Jobs: &tc.queue, Rehearser: tc.rehearser, Log: slog.New(slog.DiscardHandler), ID: "w1",
-					Poll: 2 * time.Second, Lease: 30 * time.Second, Limit: 20 * time.Minute,
+					Poll: 2 * time.Second, Lease: 30 * time.Second, Limit: 20 * time.Minute, Now: time.Now, NewID: func() string { return "new" },
 				}.Run(ctx)
 				if err != nil {
 					t.Fatal(err)

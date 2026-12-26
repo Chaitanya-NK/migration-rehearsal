@@ -30,6 +30,10 @@ type Rehearsal struct {
 	Problem string
 	// The slowest request during the migration, copied from the report so that lists are quick.
 	LongestWaitMs float64
+	// Whether to rehearse a safer version too, if this one is not safe.
+	Safer bool
+	// The original, if this is a safer version that we wrote ourselves.
+	SaferOf *uuid.UUID
 }
 
 // What happened during the latest attempt at a rehearsal, in order.

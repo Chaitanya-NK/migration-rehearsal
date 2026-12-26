@@ -72,6 +72,8 @@ function Form({ source }: { source?: Rehearsal }) {
   const [traffic, setTraffic] = useState(source?.settings.trafficRate ?? 200);
   const [oneTransaction, setOneTransaction] = useState(source?.settings.oneTransaction ?? false);
 
+  const [safer, setSafer] = useState(source?.settings.safer ?? true);
+
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const create = useMutation({
@@ -85,6 +87,7 @@ function Form({ source }: { source?: Rehearsal }) {
           rows: Number(rows),
           trafficRate: traffic,
           oneTransaction,
+          safer,
         },
       }),
     onSuccess: (created) => {
@@ -171,12 +174,18 @@ function Form({ source }: { source?: Rehearsal }) {
               className="mb-1"
             />
           </Field>
-          <div className="border-t border-border pt-4">
+          <div className="flex flex-col gap-4 border-t border-border pt-4">
             <Switch
               label="Run in one transaction"
               description="Many migration tools do this. Every lock then lasts until the end."
               checked={oneTransaction}
               onCheckedChange={setOneTransaction}
+            />
+            <Switch
+              label="Rehearse a safer version"
+              description="If this one is not safe, we write a safer version and run it on a fresh copy."
+              checked={safer}
+              onCheckedChange={setSafer}
             />
           </div>
           <Button type="submit" className="w-full" disabled={create.isPending}>

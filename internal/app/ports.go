@@ -71,7 +71,8 @@ type JobQueue interface {
 	Release(ctx context.Context, job Job, attempts int, delay time.Duration) error
 	// Append saves an event, for others to follow.
 	Append(ctx context.Context, job Job, event rehearsal.Event) error
-	Finish(ctx context.Context, job Job, report rehearsal.Report) error
+	// Finish saves the report. If next is not nil, it also creates that rehearsal.
+	Finish(ctx context.Context, job Job, report rehearsal.Report, next *rehearsal.Rehearsal) error
 	// Fail ends the rehearsal without a report. The problem is shown to the user.
 	Fail(ctx context.Context, job Job, problem string) error
 }

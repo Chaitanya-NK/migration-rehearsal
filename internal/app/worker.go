@@ -30,6 +30,8 @@ type Worker struct {
 	Poll      time.Duration // how often to look for work
 	Lease     time.Duration // others may take over a job when we are silent for this long
 	Limit     time.Duration // for one rehearsal
+	Now       Clock
+	NewID     func() string // as in Rehearsals
 }
 
 // Run works until ctx ends.
@@ -88,7 +90,11 @@ func (w Worker) work(ctx context.Context, job Job) {
 	case errors.Is(err, errLostJob):
 		// Whoever took the job away has already recorded why.
 	case err == nil:
-		saveErr = w.Jobs.Finish(saveCtx, job, report)
+		var next *rehearsal.Rehearsal
+		if job.Settings.Safer {
+			next = job.SaferVersion(report, w.NewID(), w.Now())
+		}
+		saveErr = w.Jobs.Finish(saveCtx, job, report, next)
 	case errors.As(err, &unusable):
 		saveErr = w.Jobs.Fail(saveCtx, job, unusable.Text)
 	case errors.Is(err, errTooLong):

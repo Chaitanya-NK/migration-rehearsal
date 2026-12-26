@@ -16,11 +16,13 @@ import { api } from "@/lib/api";
 import { ago, count, duration, exactTime } from "@/lib/format";
 import { Page } from "@/lib/page";
 import { CancelButton } from "./cancel-button";
+import { CompareView } from "./compare-view";
 import { stageBadge } from "./live";
 import { NoReport, ReportView } from "./report-view";
 import { RunView } from "./run-view";
 import { isActive, StatusBadge } from "./status-badge";
 import { useLiveEvents } from "./use-live-events";
+import { useReport } from "./use-report";
 
 /** One rehearsal: its run, live or recorded, and its report. */
 export function RehearsalPage() {
@@ -49,27 +51,28 @@ export function RehearsalPage() {
   );
 }
 
-const views = [
-  { value: "report", label: "Report" },
-  { value: "run", label: "Run" },
-];
+const report = { value: "report", label: "Report" };
+const run = { value: "run", label: "Run" };
+const compare = { value: "compare", label: "Compare" };
 
 function Loaded({ rehearsal }: { rehearsal: Rehearsal }) {
-  const { id, status, verdict } = rehearsal;
+  const { id, status, verdict, saferOf } = rehearsal;
   const active = isActive(status);
   // Somebody who watched the run stays there when it ends. Others want the report.
   const [watched] = useState(active);
   const [params, setParams] = useSearchParams();
   const view = active ? "run" : (params.get("view") ?? (watched ? "run" : "report"));
+  const plan = useReport(rehearsal).data?.safer;
+  const comparable = !!plan?.sql && !saferOf;
   const show = (next: string) => setParams({ view: next }, { replace: true });
 
   const queryClient = useQueryClient();
-  const run = useLiveEvents(id, view === "run", () => {
+  const live = useLiveEvents(id, view === "run", () => {
     if (!active) return;
     void queryClient.invalidateQueries({ queryKey: ["rehearsal", id] });
     void queryClient.invalidateQueries({ queryKey: ["rehearsals"] });
   });
-  const stage = active ? stageBadge(run.events) : undefined;
+  const stage = active ? stageBadge(live.events) : undefined;
 
   return (
     <Frame
@@ -77,7 +80,7 @@ function Loaded({ rehearsal }: { rehearsal: Rehearsal }) {
       badge={
         stage ? (
           <Badge variant="soft" dot="pulse">
-            {run.over ? "Finishing" : stage}
+            {live.over ? "Finishing" : stage}
           </Badge>
         ) : (
           <StatusBadge status={status} verdict={verdict} />
@@ -86,6 +89,10 @@ function Loaded({ rehearsal }: { rehearsal: Rehearsal }) {
       action={
         active ? (
           <CancelButton id={id} />
+        ) : saferOf ? (
+          <Link to={`/rehearsals/${saferOf}?view=compare`} className={buttonVariants()}>
+            Compare with the original
+          </Link>
         ) : (
           <Link
             to={`/rehearsals/new?from=${id}`}
@@ -101,7 +108,7 @@ function Loaded({ rehearsal }: { rehearsal: Rehearsal }) {
         <div className={`flex flex-col items-start gap-6 ${appear}`}>
           <SegmentedControl
             aria-label="What to show"
-            options={views}
+            options={comparable ? [report, run, compare] : [report, run]}
             defaultValue="report"
             value={view}
             onValueChange={show}
@@ -112,16 +119,20 @@ function Loaded({ rehearsal }: { rehearsal: Rehearsal }) {
         </div>
       )}
       {view === "run" ? (
-        active || run.over ? (
-          <RunView rehearsal={rehearsal} {...run} over={!active} />
+        active || live.over ? (
+          <RunView rehearsal={rehearsal} {...live} over={!active} />
         ) : (
           <div role="status" className="flex items-center gap-3 text-muted">
             <Spinner size="sm" /> Loading the recording…
           </div>
         )
       ) : (
-        <div className={appear}>
-          <ReportView rehearsal={rehearsal} />
+        <div key={view} className={appear}>
+          {view === "compare" && comparable ? (
+            <CompareView original={rehearsal} plan={plan} />
+          ) : (
+            <ReportView rehearsal={rehearsal} onCompare={() => show("compare")} />
+          )}
         </div>
       )}
     </Frame>
@@ -153,6 +164,7 @@ function Ending({ rehearsal, onOpenReport }: { rehearsal: Rehearsal; onOpenRepor
       {rehearsal.longestWaitMs > 0
         ? `The longest wait was ${duration(rehearsal.longestWaitMs)}.`
         : "It was too quick to meet any request."}
+      {rehearsal.saferId ? " We also wrote a safer version, and rehearse it next." : null}
     </Alert>
   );
 }
@@ -165,11 +177,12 @@ type FrameProps = {
 };
 
 function Frame({ rehearsal, badge, action, children }: FrameProps) {
-  const { name, createdAt, settings } = rehearsal;
+  const { name, createdAt, settings, saferOf } = rehearsal;
+  const list = { label: "Rehearsals", href: "/" };
   return (
     <Page
-      title={name}
-      parents={[{ label: "Rehearsals", href: "/" }]}
+      title={saferOf ? "Safer version" : name}
+      parents={saferOf ? [list, { label: name, href: `/rehearsals/${saferOf}` }] : [list]}
       description={
         <span className="flex flex-wrap items-center gap-2">
           {badge}

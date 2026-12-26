@@ -42,6 +42,15 @@ func (s server) CancelRehearsal(ctx context.Context, req oas.CancelRehearsalRequ
 	return oas.CancelRehearsal200JSONResponse(toRehearsal(r)), nil
 }
 
+// RehearseSafer implements POST /api/v1/rehearsals/{id}/safer.
+func (s server) RehearseSafer(ctx context.Context, req oas.RehearseSaferRequestObject) (oas.RehearseSaferResponseObject, error) {
+	r, err := s.deps.Rehearsals.CreateSafer(ctx, req.Id.String())
+	if err != nil {
+		return nil, err
+	}
+	return oas.RehearseSafer200JSONResponse(toRehearsal(r)), nil
+}
+
 // ListRehearsals implements GET /api/v1/rehearsals.
 func (s server) ListRehearsals(ctx context.Context, req oas.ListRehearsalsRequestObject) (oas.ListRehearsalsResponseObject, error) {
 	var filter rehearsal.Filter
@@ -122,6 +131,14 @@ func optional[T ~string](value T) *T {
 	return &value
 }
 
+func optionalID(id string) *uuid.UUID {
+	if id == "" {
+		return nil
+	}
+	parsed := uuid.MustParse(id)
+	return &parsed
+}
+
 // fromSettings fills in the defaults for whatever the caller left out.
 func fromSettings(in *oas.RehearsalSettings) rehearsal.Settings {
 	out := rehearsal.DefaultSettings()
@@ -132,6 +149,7 @@ func fromSettings(in *oas.RehearsalSettings) rehearsal.Settings {
 	set(&out.Rows, in.Rows)
 	set(&out.TrafficRate, in.TrafficRate)
 	set(&out.OneTransaction, in.OneTransaction)
+	set(&out.Safer, in.Safer)
 	return out
 }
 
@@ -146,10 +164,10 @@ func toRehearsal(r rehearsal.Rehearsal) oas.Rehearsal {
 	return oas.Rehearsal{
 		Id: uuid.MustParse(r.ID), Name: r.Name, Status: oas.RehearsalStatus(r.Status), Verdict: optional(oas.Verdict(r.Verdict)),
 		Problem: optional(r.Problem), LongestWaitMs: r.LongestWaitMs, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
-		SchemaSql: r.SchemaSQL, MigrationSql: r.MigrationSQL,
+		SchemaSql: r.SchemaSQL, MigrationSql: r.MigrationSQL, SaferOf: optionalID(r.SaferOf), SaferId: optionalID(r.SaferID),
 		Settings: oas.RehearsalSettings{
 			PostgresVersion: &r.Settings.PostgresVersion, Rows: &r.Settings.Rows,
-			TrafficRate: &r.Settings.TrafficRate, OneTransaction: &r.Settings.OneTransaction,
+			TrafficRate: &r.Settings.TrafficRate, OneTransaction: &r.Settings.OneTransaction, Safer: &r.Settings.Safer,
 		},
 	}
 }
