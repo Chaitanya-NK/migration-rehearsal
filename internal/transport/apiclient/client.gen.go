@@ -79,6 +79,33 @@ func (e FindingLevel) Valid() bool {
 	}
 }
 
+// Defines values for RehearsalStage.
+const (
+	Baseline  RehearsalStage = "baseline"
+	Data      RehearsalStage = "data"
+	Migration RehearsalStage = "migration"
+	Recovery  RehearsalStage = "recovery"
+	Sandbox   RehearsalStage = "sandbox"
+)
+
+// Valid indicates whether the value is a known member of the RehearsalStage enum.
+func (e RehearsalStage) Valid() bool {
+	switch e {
+	case Baseline:
+		return true
+	case Data:
+		return true
+	case Migration:
+		return true
+	case Recovery:
+		return true
+	case Sandbox:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RehearsalStatus.
 const (
 	Cancelled RehearsalStatus = "cancelled"
@@ -108,16 +135,34 @@ func (e RehearsalStatus) Valid() bool {
 
 // Defines values for RequestReportKind.
 const (
-	Read  RequestReportKind = "read"
-	Write RequestReportKind = "write"
+	RequestReportKindRead  RequestReportKind = "read"
+	RequestReportKindWrite RequestReportKind = "write"
 )
 
 // Valid indicates whether the value is a known member of the RequestReportKind enum.
 func (e RequestReportKind) Valid() bool {
 	switch e {
-	case Read:
+	case RequestReportKindRead:
 		return true
-	case Write:
+	case RequestReportKindWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for StuckRequestsKind.
+const (
+	StuckRequestsKindRead  StuckRequestsKind = "read"
+	StuckRequestsKindWrite StuckRequestsKind = "write"
+)
+
+// Valid indicates whether the value is a known member of the StuckRequestsKind enum.
+func (e StuckRequestsKind) Valid() bool {
+	switch e {
+	case StuckRequestsKindRead:
+		return true
+	case StuckRequestsKindWrite:
 		return true
 	default:
 		return false
@@ -220,6 +265,24 @@ type Rehearsal struct {
 	Verdict   *Verdict          `json:"verdict,omitempty"`
 }
 
+// RehearsalEnd defines model for RehearsalEnd.
+type RehearsalEnd struct {
+	Status RehearsalStatus `json:"status"`
+}
+
+// RehearsalEvent defines model for RehearsalEvent.
+type RehearsalEvent struct {
+	At    time.Time      `json:"at"`
+	Id    int64          `json:"id"`
+	Stage RehearsalStage `json:"stage"`
+
+	// Text A line for the log. Empty if the event is only about traffic.
+	Text string `json:"text"`
+
+	// Traffic The requests of the last second
+	Traffic *TrafficSecond `json:"traffic,omitempty"`
+}
+
 // RehearsalPage defines model for RehearsalPage.
 type RehearsalPage struct {
 	Items []RehearsalSummary `json:"items"`
@@ -242,6 +305,9 @@ type RehearsalSettings struct {
 	// TrafficRate Requests per second
 	TrafficRate *int `json:"trafficRate,omitempty"`
 }
+
+// RehearsalStage defines model for RehearsalStage.
+type RehearsalStage string
 
 // RehearsalStatus defines model for RehearsalStatus.
 type RehearsalStatus string
@@ -299,6 +365,17 @@ type StatementReport struct {
 	Waits     []WaitReport `json:"waits"`
 }
 
+// StuckRequests defines model for StuckRequests.
+type StuckRequests struct {
+	Kind      StuckRequestsKind `json:"kind"`
+	LongestMs float64           `json:"longestMs"`
+	Requests  int               `json:"requests"`
+	Table     string            `json:"table"`
+}
+
+// StuckRequestsKind defines model for StuckRequests.Kind.
+type StuckRequestsKind string
+
 // SystemComponent defines model for SystemComponent.
 type SystemComponent struct {
 	// Detail One plain sentence for a person
@@ -322,6 +399,16 @@ type TableReport struct {
 	Rows int64  `json:"rows"`
 }
 
+// TrafficSecond The requests of the last second
+type TrafficSecond struct {
+	Answered  int     `json:"answered"`
+	Failed    int     `json:"failed"`
+	SlowestMs float64 `json:"slowestMs"`
+
+	// Stuck Requests that have been waiting for more than 100 ms
+	Stuck []StuckRequests `json:"stuck"`
+}
+
 // Verdict defines model for Verdict.
 type Verdict string
 
@@ -340,6 +427,12 @@ type ListRehearsalsParams struct {
 
 	// Limit How many to return, at most 100
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// WatchRehearsalParams defines parameters for WatchRehearsal.
+type WatchRehearsalParams struct {
+	// LastEventID Continue after this event. Browsers send it when they connect again.
+	LastEventID *int64 `json:"Last-Event-ID,omitempty"`
 }
 
 // CreateRehearsalJSONRequestBody defines body for CreateRehearsal for application/json ContentType.
@@ -450,6 +543,14 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v1/rehearsals/{id}/cancel (the `CancelRehearsal` operationId).
 	CancelRehearsal(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// WatchRehearsal Follow a rehearsal live
+	//
+	// A stream of server-sent events. Every message has a RehearsalEvent as its data. The last message has the type
+	// "end" and a RehearsalEnd as its data. Close the connection then, because a browser would connect again.
+	//
+	// Corresponds with GET /api/v1/rehearsals/{id}/events (the `WatchRehearsal` operationId).
+	WatchRehearsal(ctx context.Context, id openapi_types.UUID, params *WatchRehearsalParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetReport Read the report of a finished rehearsal
 	//
 	// Corresponds with GET /api/v1/rehearsals/{id}/report (the `GetReport` operationId).
@@ -532,6 +633,24 @@ func (c *Client) GetRehearsal(ctx context.Context, id openapi_types.UUID, reqEdi
 // Corresponds with POST /api/v1/rehearsals/{id}/cancel (the `CancelRehearsal` operationId).
 func (c *Client) CancelRehearsal(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCancelRehearsalRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// WatchRehearsal Follow a rehearsal live
+//
+// A stream of server-sent events. Every message has a RehearsalEvent as its data. The last message has the type
+// "end" and a RehearsalEnd as its data. Close the connection then, because a browser would connect again.
+//
+// Corresponds with GET /api/v1/rehearsals/{id}/events (the `WatchRehearsal` operationId).
+func (c *Client) WatchRehearsal(ctx context.Context, id openapi_types.UUID, params *WatchRehearsalParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewWatchRehearsalRequest(c.Server, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -746,6 +865,55 @@ func NewCancelRehearsalRequest(server string, id openapi_types.UUID) (*http.Requ
 	return req, nil
 }
 
+// NewWatchRehearsalRequest constructs an http.Request for the WatchRehearsal method
+func NewWatchRehearsalRequest(server string, id openapi_types.UUID, params *WatchRehearsalParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/rehearsals/" + pathParam0 + "/events"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.LastEventID != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Last-Event-ID", *params.LastEventID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Last-Event-ID", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
 // NewGetReportRequest constructs an http.Request for the GetReport method
 func NewGetReportRequest(server string, id openapi_types.UUID) (*http.Request, error) {
 	var err error
@@ -887,6 +1055,16 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /api/v1/rehearsals/{id}/cancel (the `CancelRehearsal` operationId).
 	CancelRehearsalWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*CancelRehearsalResponse, error)
+
+	// WatchRehearsalWithResponse Follow a rehearsal live
+	//
+	// A stream of server-sent events. Every message has a RehearsalEvent as its data. The last message has the type
+	// "end" and a RehearsalEnd as its data. Close the connection then, because a browser would connect again.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/rehearsals/{id}/events (the `WatchRehearsal` operationId).
+	WatchRehearsalWithResponse(ctx context.Context, id openapi_types.UUID, params *WatchRehearsalParams, reqEditors ...RequestEditorFn) (*WatchRehearsalResponse, error)
 
 	// GetReportWithResponse Read the report of a finished rehearsal
 	//
@@ -1095,6 +1273,47 @@ func (r CancelRehearsalResponse) ContentType() string {
 	return ""
 }
 
+type WatchRehearsalResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r WatchRehearsalResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r WatchRehearsalResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r WatchRehearsalResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r WatchRehearsalResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r WatchRehearsalResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetReportResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -1258,6 +1477,22 @@ func (c *ClientWithResponses) CancelRehearsalWithResponse(ctx context.Context, i
 	return ParseCancelRehearsalResponse(rsp)
 }
 
+// WatchRehearsalWithResponse Follow a rehearsal live
+//
+// A stream of server-sent events. Every message has a RehearsalEvent as its data. The last message has the type
+// "end" and a RehearsalEnd as its data. Close the connection then, because a browser would connect again.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/rehearsals/{id}/events (the `WatchRehearsal` operationId).
+func (c *ClientWithResponses) WatchRehearsalWithResponse(ctx context.Context, id openapi_types.UUID, params *WatchRehearsalParams, reqEditors ...RequestEditorFn) (*WatchRehearsalResponse, error) {
+	rsp, err := c.WatchRehearsal(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseWatchRehearsalResponse(rsp)
+}
+
 // GetReportWithResponse Read the report of a finished rehearsal
 //
 // Returns a wrapper object for the known response body format(s).
@@ -1404,6 +1639,32 @@ func ParseCancelRehearsalResponse(rsp *http.Response) (*CancelRehearsalResponse,
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseWatchRehearsalResponse parses an HTTP response from a WatchRehearsalWithResponse call
+func ParseWatchRehearsalResponse(rsp *http.Response) (*WatchRehearsalResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &WatchRehearsalResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Problem
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {

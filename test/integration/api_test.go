@@ -25,7 +25,7 @@ import (
 func newAPI(t *testing.T) (*apiclient.ClientWithResponses, string, *pgxpool.Pool) {
 	t.Helper()
 	pool, _ := newDatabase(t)
-	srv := httptest.NewServer(httpapi.New(httpapi.Deps{
+	srv := httptest.NewUnstartedServer(httpapi.New(httpapi.Deps{
 		Log: slog.New(slog.DiscardHandler), Database: pool,
 		Rehearsals: app.Rehearsals{
 			Store: postgres.NewRehearsals(pool), Now: time.Now,
@@ -33,6 +33,8 @@ func newAPI(t *testing.T) (*apiclient.ClientWithResponses, string, *pgxpool.Pool
 			CheckSQL: func(sql string) error { _, err := runner.Split(sql); return err },
 		},
 	}))
+	srv.Config.ReadTimeout = 3 * time.Second // a live stream must survive this
+	srv.Start()
 	t.Cleanup(srv.Close)
 	client, err := apiclient.NewClientWithResponses(srv.URL)
 	if err != nil {

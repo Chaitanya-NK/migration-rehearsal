@@ -1,9 +1,13 @@
 package httpapi
 
 import (
+	"bytes"
+	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/transport/httpapi/oas"
 )
 
 // The report travels as the same JSON from the worker to the browser. This fails
@@ -27,5 +31,25 @@ func TestReportMatchesTheContract(t *testing.T) {
 	if out.Verdict != "dangerous" || !out.Verdict.Valid() || !out.Findings[0].Level.Valid() || !out.Requests[0].Kind.Valid() ||
 		s.TookMs != 3.5 || !s.Locks[0].BlocksWrites || s.Waits[0].For != "a row" || out.Requests[0].Failed != 4 || out.Tables[0].Rows != 5 {
 		t.Errorf("toReport() = %+v", out)
+	}
+}
+
+func TestEventMatchesTheContract(t *testing.T) {
+	event := rehearsal.Event{
+		ID: 7, At: time.Now(), Stage: rehearsal.StageMigration, Text: "text",
+		Traffic: &rehearsal.Traffic{Answered: 9, Failed: 1, SlowestMs: 2.5, Stuck: []rehearsal.Stuck{{Kind: "write", Table: "a", Requests: 3, LongestMs: 4}}},
+	}
+	data, err := json.Marshal(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out oas.RehearsalEvent
+	strict := json.NewDecoder(bytes.NewReader(data))
+	strict.DisallowUnknownFields()
+	if err := strict.Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Id != 7 || !out.Stage.Valid() || out.Traffic.SlowestMs != 2.5 || out.Traffic.Stuck[0].Requests != 3 || !out.Traffic.Stuck[0].Kind.Valid() {
+		t.Errorf("event = %+v", out)
 	}
 }

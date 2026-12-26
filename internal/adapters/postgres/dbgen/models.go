@@ -30,6 +30,16 @@ type Rehearsal struct {
 	Problem string
 }
 
+// What happened during the latest attempt at a rehearsal, in order.
+type RehearsalEvent struct {
+	RehearsalID uuid.UUID
+	ID          int64
+	At          time.Time
+	Stage       string
+	Text        string
+	Traffic     []byte
+}
+
 // The work that is left. A row disappears when its rehearsal is done.
 type RehearsalJob struct {
 	RehearsalID uuid.UUID

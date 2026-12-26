@@ -115,11 +115,34 @@ func (w Worker) rehearse(ctx context.Context, job Job, log *slog.Logger) (rehear
 	defer limit.Stop()
 	go w.keepLease(ctx, job, log, cancel)
 
-	report, err := w.Rehearser.Rehearse(ctx, job.Spec, func(line string) { log.DebugContext(ctx, "progress", "line", line) })
+	on, flush := w.saveEvents(ctx, job, log)
+	report, err := w.Rehearser.Rehearse(ctx, job.Spec, on)
+	flush()
 	if err != nil && ctx.Err() != nil {
 		return report, context.Cause(ctx) //nolint:wrapcheck // work tells the causes apart
 	}
 	return report, err
+}
+
+// saveEvents saves events in the background, so that a slow database cannot slow
+// down a measurement. Call flush after the last one.
+func (w Worker) saveEvents(ctx context.Context, job Job, log *slog.Logger) (on func(rehearsal.Event), flush func()) {
+	queue, done := make(chan rehearsal.Event, 1000), make(chan struct{})
+	go func() {
+		defer close(done)
+		for event := range queue {
+			if err := w.Jobs.Append(ctx, job, event); err != nil && ctx.Err() == nil {
+				log.WarnContext(ctx, "could not save an event", "error", err)
+			}
+		}
+	}()
+	on = func(event rehearsal.Event) {
+		select {
+		case queue <- event:
+		default: // the live view may miss something, but the rehearsal goes on
+		}
+	}
+	return on, func() { close(queue); <-done }
 }
 
 func (w Worker) keepLease(ctx context.Context, job Job, log *slog.Logger, cancel context.CancelCauseFunc) {

@@ -58,6 +58,22 @@ func (j Jobs) Release(ctx context.Context, job app.Job, attempts int, delay time
 	return stillOurs("release the job", n, err)
 }
 
+// Append saves an event.
+func (j Jobs) Append(ctx context.Context, job app.Job, event rehearsal.Event) error {
+	var traffic []byte
+	if event.Traffic != nil {
+		var err error
+		if traffic, err = json.Marshal(event.Traffic); err != nil {
+			return fmt.Errorf("write the event: %w", err)
+		}
+	}
+	n, err := j.q.AppendEvent(ctx, dbgen.AppendEventParams{
+		ID: uuid.MustParse(job.ID), WorkerID: job.WorkerID, Attempt: attempt(job.Attempt),
+		At: event.At, Stage: string(event.Stage), Text: event.Text, Traffic: traffic,
+	})
+	return stillOurs("save the event", n, err)
+}
+
 // Finish saves the report and removes the job.
 func (j Jobs) Finish(ctx context.Context, job app.Job, report rehearsal.Report) error {
 	document, err := json.Marshal(report)

@@ -43,6 +43,10 @@ func (q *fakeQueue) Release(_ context.Context, _ app.Job, attempts int, delay ti
 	return q.note("released after %d attempts, for %s", attempts, delay)
 }
 
+func (q *fakeQueue) Append(_ context.Context, _ app.Job, e rehearsal.Event) error {
+	return q.note("event %s", e.Text)
+}
+
 func (q *fakeQueue) Finish(_ context.Context, _ app.Job, r rehearsal.Report) error {
 	return q.note("finished %s", r.Verdict)
 }
@@ -54,6 +58,7 @@ func (q *fakeQueue) Fail(_ context.Context, _ app.Job, problem string) error {
 type fakeRehearser struct {
 	ready error
 	clean error
+	says  string
 	takes time.Duration
 	err   error
 }
@@ -62,7 +67,10 @@ func (r fakeRehearser) Ready(context.Context) error { return r.ready }
 
 func (r fakeRehearser) Clean(context.Context) error { return r.clean }
 
-func (r fakeRehearser) Rehearse(ctx context.Context, _ rehearsal.Spec, _ func(string)) (rehearsal.Report, error) {
+func (r fakeRehearser) Rehearse(ctx context.Context, _ rehearsal.Spec, on func(rehearsal.Event)) (rehearsal.Report, error) {
+	if r.says != "" {
+		on(rehearsal.Event{Text: r.says})
+	}
 	select {
 	case <-ctx.Done():
 		return rehearsal.Report{}, fmt.Errorf("stopped: %w", ctx.Err())
@@ -80,6 +88,7 @@ func TestWorker(t *testing.T) {
 	}{
 		"nothing to do":      {fakeQueue{}, fakeRehearser{}, nil},
 		"finishes":           {fakeQueue{attempt: 1}, fakeRehearser{takes: time.Minute}, []string{"finished risky"}},
+		"saves events first": {fakeQueue{attempt: 1}, fakeRehearser{says: "hello"}, []string{"event hello", "finished risky"}},
 		"docker is missing":  {fakeQueue{attempt: 1}, fakeRehearser{ready: broken}, nil},
 		"cannot clean up":    {fakeQueue{attempt: 1}, fakeRehearser{clean: broken}, nil},
 		"bad schema":         {fakeQueue{attempt: 1}, fakeRehearser{err: &rehearsal.UnusableError{Text: "Bad schema."}}, []string{"failed: Bad schema."}},

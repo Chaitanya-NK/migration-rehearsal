@@ -76,6 +76,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rehearsals/{id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow a rehearsal live
+         * @description A stream of server-sent events. Every message has a RehearsalEvent as its data. The last message has the type
+         *     "end" and a RehearsalEnd as its data. Close the connection then, because a browser would connect again.
+         */
+        get: operations["watchRehearsal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rehearsals/{id}/report": {
         parameters: {
             query?: never;
@@ -169,6 +190,38 @@ export interface components {
             schemaSql: string;
             migrationSql: string;
             settings: components["schemas"]["RehearsalSettings"];
+        };
+        /** @enum {string} */
+        RehearsalStage: "sandbox" | "data" | "baseline" | "migration" | "recovery";
+        RehearsalEvent: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            at: string;
+            stage: components["schemas"]["RehearsalStage"];
+            /** @description A line for the log. Empty if the event is only about traffic. */
+            text: string;
+            traffic?: components["schemas"]["TrafficSecond"];
+        };
+        /** @description The requests of the last second */
+        TrafficSecond: {
+            answered: number;
+            failed: number;
+            /** Format: double */
+            slowestMs: number;
+            /** @description Requests that have been waiting for more than 100 ms */
+            stuck: components["schemas"]["StuckRequests"][];
+        };
+        StuckRequests: {
+            /** @enum {string} */
+            kind: "read" | "write";
+            table: string;
+            requests: number;
+            /** Format: double */
+            longestMs: number;
+        };
+        RehearsalEnd: {
+            status: components["schemas"]["RehearsalStatus"];
         };
         /** @enum {string} */
         Verdict: "safe" | "risky" | "dangerous";
@@ -395,6 +448,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Rehearsal"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    watchRehearsal: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Continue after this event. Browsers send it when they connect again. */
+                "Last-Event-ID"?: number;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Everything that has happened so far, and then everything new */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["RehearsalEvent"] | components["schemas"]["RehearsalEnd"];
                 };
             };
             default: components["responses"]["Problem"];

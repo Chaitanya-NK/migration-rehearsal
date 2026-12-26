@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -79,6 +80,33 @@ func (e FindingLevel) Valid() bool {
 	}
 }
 
+// Defines values for RehearsalStage.
+const (
+	Baseline  RehearsalStage = "baseline"
+	Data      RehearsalStage = "data"
+	Migration RehearsalStage = "migration"
+	Recovery  RehearsalStage = "recovery"
+	Sandbox   RehearsalStage = "sandbox"
+)
+
+// Valid indicates whether the value is a known member of the RehearsalStage enum.
+func (e RehearsalStage) Valid() bool {
+	switch e {
+	case Baseline:
+		return true
+	case Data:
+		return true
+	case Migration:
+		return true
+	case Recovery:
+		return true
+	case Sandbox:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RehearsalStatus.
 const (
 	Cancelled RehearsalStatus = "cancelled"
@@ -108,16 +136,34 @@ func (e RehearsalStatus) Valid() bool {
 
 // Defines values for RequestReportKind.
 const (
-	Read  RequestReportKind = "read"
-	Write RequestReportKind = "write"
+	RequestReportKindRead  RequestReportKind = "read"
+	RequestReportKindWrite RequestReportKind = "write"
 )
 
 // Valid indicates whether the value is a known member of the RequestReportKind enum.
 func (e RequestReportKind) Valid() bool {
 	switch e {
-	case Read:
+	case RequestReportKindRead:
 		return true
-	case Write:
+	case RequestReportKindWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for StuckRequestsKind.
+const (
+	StuckRequestsKindRead  StuckRequestsKind = "read"
+	StuckRequestsKindWrite StuckRequestsKind = "write"
+)
+
+// Valid indicates whether the value is a known member of the StuckRequestsKind enum.
+func (e StuckRequestsKind) Valid() bool {
+	switch e {
+	case StuckRequestsKindRead:
+		return true
+	case StuckRequestsKindWrite:
 		return true
 	default:
 		return false
@@ -220,6 +266,24 @@ type Rehearsal struct {
 	Verdict   *Verdict          `json:"verdict,omitempty"`
 }
 
+// RehearsalEnd defines model for RehearsalEnd.
+type RehearsalEnd struct {
+	Status RehearsalStatus `json:"status"`
+}
+
+// RehearsalEvent defines model for RehearsalEvent.
+type RehearsalEvent struct {
+	At    time.Time      `json:"at"`
+	Id    int64          `json:"id"`
+	Stage RehearsalStage `json:"stage"`
+
+	// Text A line for the log. Empty if the event is only about traffic.
+	Text string `json:"text"`
+
+	// Traffic The requests of the last second
+	Traffic *TrafficSecond `json:"traffic,omitempty"`
+}
+
 // RehearsalPage defines model for RehearsalPage.
 type RehearsalPage struct {
 	Items []RehearsalSummary `json:"items"`
@@ -242,6 +306,9 @@ type RehearsalSettings struct {
 	// TrafficRate Requests per second
 	TrafficRate *int `json:"trafficRate,omitempty"`
 }
+
+// RehearsalStage defines model for RehearsalStage.
+type RehearsalStage string
 
 // RehearsalStatus defines model for RehearsalStatus.
 type RehearsalStatus string
@@ -299,6 +366,17 @@ type StatementReport struct {
 	Waits     []WaitReport `json:"waits"`
 }
 
+// StuckRequests defines model for StuckRequests.
+type StuckRequests struct {
+	Kind      StuckRequestsKind `json:"kind"`
+	LongestMs float64           `json:"longestMs"`
+	Requests  int               `json:"requests"`
+	Table     string            `json:"table"`
+}
+
+// StuckRequestsKind defines model for StuckRequests.Kind.
+type StuckRequestsKind string
+
 // SystemComponent defines model for SystemComponent.
 type SystemComponent struct {
 	// Detail One plain sentence for a person
@@ -322,6 +400,16 @@ type TableReport struct {
 	Rows int64  `json:"rows"`
 }
 
+// TrafficSecond The requests of the last second
+type TrafficSecond struct {
+	Answered  int     `json:"answered"`
+	Failed    int     `json:"failed"`
+	SlowestMs float64 `json:"slowestMs"`
+
+	// Stuck Requests that have been waiting for more than 100 ms
+	Stuck []StuckRequests `json:"stuck"`
+}
+
 // Verdict defines model for Verdict.
 type Verdict string
 
@@ -342,6 +430,12 @@ type ListRehearsalsParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// WatchRehearsalParams defines parameters for WatchRehearsal.
+type WatchRehearsalParams struct {
+	// LastEventID Continue after this event. Browsers send it when they connect again.
+	LastEventID *int64 `json:"Last-Event-ID,omitempty"`
+}
+
 // CreateRehearsalJSONRequestBody defines body for CreateRehearsal for application/json ContentType.
 type CreateRehearsalJSONRequestBody = NewRehearsal
 
@@ -359,6 +453,9 @@ type ServerInterface interface {
 	// CancelRehearsal Stop a rehearsal that waits or runs
 	// (POST /api/v1/rehearsals/{id}/cancel)
 	CancelRehearsal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// WatchRehearsal Follow a rehearsal live
+	// (GET /api/v1/rehearsals/{id}/events)
+	WatchRehearsal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params WatchRehearsalParams)
 	// GetReport Read the report of a finished rehearsal
 	// (GET /api/v1/rehearsals/{id}/report)
 	GetReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -391,6 +488,12 @@ func (_ Unimplemented) GetRehearsal(w http.ResponseWriter, r *http.Request, id o
 // CancelRehearsal Stop a rehearsal that waits or runs
 // (POST /api/v1/rehearsals/{id}/cancel)
 func (_ Unimplemented) CancelRehearsal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// WatchRehearsal Follow a rehearsal live
+// (GET /api/v1/rehearsals/{id}/events)
+func (_ Unimplemented) WatchRehearsal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params WatchRehearsalParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -518,6 +621,56 @@ func (siw *ServerInterfaceWrapper) CancelRehearsal(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CancelRehearsal(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// WatchRehearsal operation middleware
+func (siw *ServerInterfaceWrapper) WatchRehearsal(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params WatchRehearsalParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Last-Event-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Last-Event-ID")]; found {
+		var LastEventID int64
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Last-Event-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Last-Event-ID", valueList[0], &LastEventID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Last-Event-ID", Err: err})
+			return
+		}
+
+		params.LastEventID = &LastEventID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.WatchRehearsal(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -697,6 +850,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/api/v1/rehearsals/{id}/cancel", wrapper.CancelRehearsal)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/rehearsals/{id}/events", wrapper.WatchRehearsal)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/rehearsals/{id}/report", wrapper.GetReport)
 	})
 
@@ -861,6 +1017,75 @@ func (response CancelRehearsaldefaultApplicationProblemPlusJSONResponse) VisitCa
 	return err
 }
 
+type WatchRehearsalRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params WatchRehearsalParams
+}
+
+type WatchRehearsalResponseObject interface {
+	VisitWatchRehearsalResponse(w http.ResponseWriter) error
+}
+
+type WatchRehearsal200TexteventStreamResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response WatchRehearsal200TexteventStreamResponse) VisitWatchRehearsalResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		// If w doesn't support flushing, fall back to io.Copy.
+		_, err := io.Copy(w, response.Body)
+		return err
+	}
+	// text/event-stream messages are typically small; use a
+	// modest buffer and flush after each chunk so clients see
+	// events immediately instead of waiting on OS buffering.
+	buf := make([]byte, 4096)
+	for {
+		n, err := response.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return writeErr
+			}
+			flusher.Flush()
+		}
+		if err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+	}
+}
+
+type WatchRehearsaldefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response WatchRehearsaldefaultApplicationProblemPlusJSONResponse) VisitWatchRehearsalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetReportRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -952,6 +1177,9 @@ type StrictServerInterface interface {
 	// CancelRehearsal Stop a rehearsal that waits or runs
 	// (POST /api/v1/rehearsals/{id}/cancel)
 	CancelRehearsal(ctx context.Context, request CancelRehearsalRequestObject) (CancelRehearsalResponseObject, error)
+	// WatchRehearsal Follow a rehearsal live
+	// (GET /api/v1/rehearsals/{id}/events)
+	WatchRehearsal(ctx context.Context, request WatchRehearsalRequestObject) (WatchRehearsalResponseObject, error)
 	// GetReport Read the report of a finished rehearsal
 	// (GET /api/v1/rehearsals/{id}/report)
 	GetReport(ctx context.Context, request GetReportRequestObject) (GetReportResponseObject, error)
@@ -1104,6 +1332,33 @@ func (sh *strictHandler) CancelRehearsal(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CancelRehearsalResponseObject); ok {
 		if err := validResponse.VisitCancelRehearsalResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// WatchRehearsal operation middleware
+func (sh *strictHandler) WatchRehearsal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params WatchRehearsalParams) {
+	var request WatchRehearsalRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.WatchRehearsal(ctx, request.(WatchRehearsalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "WatchRehearsal")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(WatchRehearsalResponseObject); ok {
+		if err := validResponse.VisitWatchRehearsalResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

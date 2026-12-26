@@ -35,7 +35,9 @@ func run(ctx context.Context) error {
 	defer pool.Close()
 
 	checkSQL := func(sql string) error { _, err := runner.Split(sql); return err }
+	closing := make(chan struct{})
 	handler := httpapi.New(httpapi.Deps{
+		Closing:  closing,
 		Log:      log,
 		Database: pool,
 		System: app.SystemStatus{
@@ -47,10 +49,11 @@ func run(ctx context.Context) error {
 			NewID: func() string { return uuid.Must(uuid.NewV7()).String() },
 		},
 	})
-	// WriteTimeout stays unset, because live run events will be long responses.
+	// WriteTimeout stays unset, because a live stream can last for many minutes.
 	srv := &http.Server{
 		Addr: cfg.Addr, Handler: handler,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute,
 	}
+	srv.RegisterOnShutdown(func() { close(closing) })
 	return lifecycle.ServeHTTP(ctx, log, srv, cfg.ShutdownTimeout)
 }

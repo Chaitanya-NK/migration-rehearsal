@@ -113,6 +113,45 @@ func (s Rehearsals) Report(ctx context.Context, id string) (*rehearsal.Report, e
 	return &out, nil
 }
 
+// Status returns only the status, or nothing when there is no such rehearsal.
+func (s Rehearsals) Status(ctx context.Context, id string) (rehearsal.Status, error) {
+	key, err := uuid.Parse(id)
+	if err != nil {
+		return "", fmt.Errorf("read rehearsal ID: %w", err)
+	}
+	status, err := s.q.GetRehearsalStatus(ctx, key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read status: %w", err)
+	}
+	return rehearsal.Status(status), nil
+}
+
+// Events returns what happened after a given event.
+func (s Rehearsals) Events(ctx context.Context, id string, after int64) ([]rehearsal.Event, error) {
+	key, err := uuid.Parse(id)
+	if err != nil {
+		return nil, fmt.Errorf("read rehearsal ID: %w", err)
+	}
+	rows, err := s.q.ListEvents(ctx, dbgen.ListEventsParams{RehearsalID: key, After: after})
+	if err != nil {
+		return nil, fmt.Errorf("read events: %w", err)
+	}
+	out := make([]rehearsal.Event, 0, len(rows))
+	for _, row := range rows {
+		event := rehearsal.Event{ID: row.ID, At: row.At.UTC(), Stage: rehearsal.Stage(row.Stage), Text: row.Text}
+		if row.Traffic != nil {
+			if err := json.Unmarshal(row.Traffic, &event.Traffic); err != nil {
+				return nil, fmt.Errorf("understand event %d: %w", row.ID, err)
+			}
+		}
+		out = append(out, event)
+	}
+	return out, nil
+}
+
 func toRehearsal(row dbgen.Rehearsal) rehearsal.Rehearsal {
 	return rehearsal.Rehearsal{
 		ID: row.ID.String(), Status: rehearsal.Status(row.Status), Verdict: rehearsal.Verdict(row.Verdict), Problem: row.Problem,

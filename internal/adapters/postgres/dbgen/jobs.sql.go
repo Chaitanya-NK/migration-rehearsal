@@ -41,6 +41,9 @@ WITH next AS (
         free_at = now() + make_interval(secs => $2::float8)
     FROM next WHERE j.rehearsal_id = next.rehearsal_id
     RETURNING j.rehearsal_id, j.attempts
+), forgotten AS (
+    -- The events of an earlier attempt would only confuse.
+    DELETE FROM rehearsal_events e USING next WHERE e.rehearsal_id = next.rehearsal_id
 )
 UPDATE rehearsals r
 SET status = 'running', started_at = now()

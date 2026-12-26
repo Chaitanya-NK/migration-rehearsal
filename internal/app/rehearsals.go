@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/apperr"
@@ -46,7 +47,7 @@ func (s Rehearsals) Get(ctx context.Context, id string) (rehearsal.Rehearsal, er
 		return rehearsal.Rehearsal{}, err
 	}
 	if r == nil {
-		return rehearsal.Rehearsal{}, apperr.New(apperr.KindNotFound, "rehearsal_not_found", "There is no such rehearsal.")
+		return rehearsal.Rehearsal{}, errNotFound()
 	}
 	return *r, nil
 }
@@ -100,4 +101,45 @@ func (s Rehearsals) Report(ctx context.Context, id string) (rehearsal.Report, er
 		return rehearsal.Report{}, apperr.New(apperr.KindNotFound, "report_not_found", "There is no report. The rehearsal may still be running.")
 	}
 	return *r, nil
+}
+
+// How often Watch looks for something new.
+const watchEvery = 500 * time.Millisecond
+
+// Watch sends every event with an ID above after, and goes on until the rehearsal
+// is over. It then returns the final status. It calls send at least once per
+// look, with no events if nothing is new, so the caller can show signs of life.
+func (s Rehearsals) Watch(ctx context.Context, id string, after int64, send func([]rehearsal.Event) error) (rehearsal.Status, error) {
+	for {
+		// Read the status first. If it says that all is over, no event can follow.
+		status, err := s.Store.Status(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		if status == "" {
+			return "", errNotFound()
+		}
+		events, err := s.Store.Events(ctx, id, after)
+		if err != nil {
+			return "", err
+		}
+		if err := send(events); err != nil {
+			return "", err
+		}
+		if len(events) > 0 {
+			after = events[len(events)-1].ID
+		}
+		if status.Over() {
+			return status, nil
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err() //nolint:wrapcheck // the caller recognizes it
+		case <-time.After(watchEvery):
+		}
+	}
+}
+
+func errNotFound() error {
+	return apperr.New(apperr.KindNotFound, "rehearsal_not_found", "There is no such rehearsal.")
 }
