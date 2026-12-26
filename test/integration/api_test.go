@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/postgres"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
@@ -21,7 +22,7 @@ import (
 )
 
 // newAPI serves the real API, on a real database.
-func newAPI(t *testing.T) (*apiclient.ClientWithResponses, string) {
+func newAPI(t *testing.T) (*apiclient.ClientWithResponses, string, *pgxpool.Pool) {
 	t.Helper()
 	pool, _ := newDatabase(t)
 	srv := httptest.NewServer(httpapi.New(httpapi.Deps{
@@ -37,11 +38,11 @@ func newAPI(t *testing.T) (*apiclient.ClientWithResponses, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return client, srv.URL
+	return client, srv.URL, pool
 }
 
 func TestCreateAndReadRehearsals(t *testing.T) {
-	client, _ := newAPI(t)
+	client, _, _ := newAPI(t)
 	ctx := t.Context()
 	rows := int64(5000)
 	body := apiclient.NewRehearsal{
@@ -91,7 +92,7 @@ func TestCreateAndReadRehearsals(t *testing.T) {
 }
 
 func TestAPIExplainsBadRequests(t *testing.T) {
-	_, address := newAPI(t)
+	_, address, _ := newAPI(t)
 	const good = `{"name":"n","schemaSql":"CREATE TABLE a ()","migrationSql":"DROP TABLE a"}`
 	cases := map[string]struct {
 		method, path, body string

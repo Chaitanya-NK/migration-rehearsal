@@ -1,0 +1,227 @@
+package integration
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/postgres"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/rehearser"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/transport/apiclient"
+)
+
+func addRehearsal(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	r := rehearsal.Rehearsal{
+		ID: uuid.Must(uuid.NewV7()).String(), Status: rehearsal.Queued, CreatedAt: time.Now(),
+		Spec: rehearsal.Spec{Name: "n", SchemaSQL: "s", MigrationSQL: "m", Settings: rehearsal.DefaultSettings()},
+	}
+	if err := postgres.NewRehearsals(pool).Create(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	return r.ID
+}
+
+func TestJobQueue(t *testing.T) {
+	pool, _ := newDatabase(t)
+	ctx, jobs, store := t.Context(), postgres.NewJobs(pool), postgres.NewRehearsals(pool)
+	claim := func(worker string, lease time.Duration) *app.Job {
+		t.Helper()
+		job, err := jobs.Claim(ctx, worker, lease)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return job
+	}
+	status := func(id string) rehearsal.Status {
+		t.Helper()
+		r, err := store.Get(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Status
+	}
+
+	if job := claim("a", time.Minute); job != nil {
+		t.Fatalf("Claim() on an empty queue = %+v", job)
+	}
+	first, second := addRehearsal(t, pool), addRehearsal(t, pool)
+	one := claim("a", time.Minute)
+	if one == nil || one.ID != first || one.Attempt != 1 || one.MigrationSQL != "m" || one.StartedAt == nil || status(first) != rehearsal.Running {
+		t.Fatalf("Claim() = %+v, want the oldest job", one)
+	}
+
+	// The second worker goes silent, so its lease runs out and another one takes over.
+	lost := claim("b", 50*time.Millisecond)
+	if lost == nil || lost.ID != second {
+		t.Fatalf("Claim() = %+v, want the second job", lost)
+	}
+	if job := claim("c", time.Minute); job != nil {
+		t.Fatalf("Claim() = %+v, but both jobs are taken", job)
+	}
+	time.Sleep(100 * time.Millisecond)
+	two := claim("c", time.Minute)
+	if two == nil || two.ID != second || two.Attempt != 2 {
+		t.Fatalf("Claim() = %+v, want the second attempt at the second job", two)
+	}
+	for what, err := range map[string]error{
+		"Extend":  jobs.Extend(ctx, *lost, time.Minute),
+		"Release": jobs.Release(ctx, *lost, 0, 0),
+		"Finish":  jobs.Finish(ctx, *lost, rehearsal.Report{Verdict: rehearsal.VerdictSafe}),
+		"Fail":    jobs.Fail(ctx, *lost, "too late"),
+	} {
+		if !errors.Is(err, app.ErrJobGone) {
+			t.Errorf("%s() by the worker that lost the job = %v", what, err)
+		}
+	}
+	if got := status(second); got != rehearsal.Running {
+		t.Errorf("the lost worker changed the status to %s", got)
+	}
+
+	if err := errors.Join(jobs.Extend(ctx, *two, time.Minute), jobs.Release(ctx, *two, 1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(second); got != rehearsal.Queued {
+		t.Errorf("status after Release = %s", got)
+	}
+	two = claim("a", time.Minute)
+	if err := errors.Join(
+		jobs.Finish(ctx, *one, rehearsal.Report{Verdict: rehearsal.VerdictRisky, Tables: []rehearsal.TableReport{{Name: "t", Rows: 3}}}),
+		jobs.Fail(ctx, *two, "Bad schema."),
+	); err != nil {
+		t.Fatal(err)
+	}
+	report, err := store.Report(ctx, first)
+	if err != nil || report == nil || report.Tables[0].Rows != 3 {
+		t.Errorf("Report() = %+v, %v", report, err)
+	}
+	done, _ := store.Get(ctx, first)
+	failed, _ := store.Get(ctx, second)
+	if done.Status != rehearsal.Finished || done.Verdict != rehearsal.VerdictRisky || done.FinishedAt == nil ||
+		failed.Status != rehearsal.Failed || failed.Problem != "Bad schema." {
+		t.Errorf("at the end: %+v and %+v", done, failed)
+	}
+	if job := claim("a", time.Minute); job != nil {
+		t.Errorf("Claim() = %+v, but all work is done", job)
+	}
+}
+
+func TestWorkersNeverShareAJob(t *testing.T) {
+	pool, _ := newDatabase(t)
+	const count = 20
+	for range count {
+		addRehearsal(t, pool)
+	}
+	var mu sync.Mutex
+	var workers sync.WaitGroup
+	seen := map[string]int{}
+	for range 8 {
+		workers.Go(func() {
+			for {
+				job, err := postgres.NewJobs(pool).Claim(t.Context(), "w", time.Minute)
+				if err != nil {
+					t.Error(err)
+				}
+				if job == nil {
+					return
+				}
+				mu.Lock()
+				seen[job.ID]++
+				mu.Unlock()
+			}
+		})
+	}
+	workers.Wait()
+	if len(seen) != count {
+		t.Errorf("claimed %d jobs, want %d", len(seen), count)
+	}
+	for id, n := range seen {
+		if n != 1 {
+			t.Errorf("job %s was claimed %d times", id, n)
+		}
+	}
+}
+
+// From the request to the report, with everything real.
+func TestRehearsalFromStartToFinish(t *testing.T) {
+	engine := newEngine(t)
+	client, _, pool := newAPI(t)
+	schema, err := os.ReadFile("../scenarios/shop/schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := int64(2000)
+	create := func(schema, migration string) uuid.UUID {
+		t.Helper()
+		res, err := client.CreateRehearsalWithResponse(t.Context(), apiclient.NewRehearsal{
+			Name: "n", SchemaSql: schema, MigrationSql: migration, Settings: &apiclient.RehearsalSettings{Rows: &rows},
+		})
+		if err != nil || res.JSON201 == nil {
+			t.Fatalf("create: %v, %s", err, res.Body)
+		}
+		return res.JSON201.Id
+	}
+	good := create(string(schema), "CREATE INDEX ON orders (status)")
+	bad := create("CREATE TABLE a (spot point NOT NULL)", "DROP TABLE a")
+
+	ctx, stop := context.WithCancel(t.Context())
+	stopped := make(chan error, 1)
+	go func() {
+		stopped <- app.Worker{
+			Jobs: postgres.NewJobs(pool), Rehearser: rehearser.New(engine), Log: slog.New(slog.DiscardHandler), ID: "w",
+			Poll: 50 * time.Millisecond, Lease: 10 * time.Second, Limit: 5 * time.Minute,
+		}.Run(ctx)
+	}()
+	defer func() {
+		stop()
+		if err := <-stopped; err != nil {
+			t.Error(err)
+		}
+	}()
+	wait := func(id uuid.UUID) *apiclient.Rehearsal {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Minute); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+			res, err := client.GetRehearsalWithResponse(t.Context(), id)
+			if err != nil || res.JSON200 == nil {
+				t.Fatalf("get: %v, %s", err, res.Body)
+			}
+			if res.JSON200.FinishedAt != nil {
+				return res.JSON200
+			}
+		}
+		t.Fatal("the rehearsal never ended")
+		return nil
+	}
+
+	if r := wait(good); r.Status != "finished" || r.Verdict == nil || *r.Verdict != "dangerous" || r.Problem != nil {
+		t.Errorf("the good one ended as %+v", r)
+	}
+	res, err := client.GetReportWithResponse(t.Context(), good)
+	if err != nil || res.JSON200 == nil {
+		t.Fatalf("report: %v, %s", err, res.Body)
+	}
+	report := res.JSON200
+	if len(report.Tables) != 4 || len(report.Requests) != 8 || len(report.Statements) != 1 || report.Findings[0].Statement != 1 {
+		t.Fatalf("report = %s", res.Body)
+	}
+	if locks := report.Statements[0].Locks; len(locks) != 1 || locks[0].Mode != "SHARE" || !locks[0].BlocksWrites || locks[0].BlocksReads {
+		t.Errorf("locks = %+v", locks)
+	}
+
+	if r := wait(bad); r.Status != "failed" || r.Problem == nil || *r.Problem !=
+		"This schema cannot be rehearsed: table a: column spot has type point, which is not supported yet" {
+		t.Errorf("the bad one ended as %+v, %v", r, r.Problem)
+	}
+	if res, err := client.GetReportWithResponse(t.Context(), bad); err != nil || res.StatusCode() != 404 {
+		t.Errorf("a failed rehearsal has a report: %s, %v", res.Body, err)
+	}
+}

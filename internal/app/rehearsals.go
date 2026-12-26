@@ -73,3 +73,15 @@ func (s Rehearsals) List(ctx context.Context, before string, limit int) (Page, e
 	}
 	return Page{Items: items[:limit], Next: items[limit-1].ID}, nil
 }
+
+// Report returns the report of a finished rehearsal.
+func (s Rehearsals) Report(ctx context.Context, id string) (rehearsal.Report, error) {
+	r, err := s.Store.Report(ctx, id)
+	if err != nil {
+		return rehearsal.Report{}, err
+	}
+	if r == nil {
+		return rehearsal.Report{}, apperr.New(apperr.KindNotFound, "report_not_found", "There is no report. The rehearsal may still be running.")
+	}
+	return *r, nil
+}

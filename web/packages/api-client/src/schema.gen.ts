@@ -56,6 +56,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rehearsals/{id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the report of a finished rehearsal */
+        get: operations["getReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -118,13 +135,96 @@ export interface components {
             id: string;
             name: string;
             status: components["schemas"]["RehearsalStatus"];
+            verdict?: components["schemas"]["Verdict"];
             /** Format: date-time */
             createdAt: string;
+            /** Format: date-time */
+            startedAt?: string;
+            /** Format: date-time */
+            finishedAt?: string;
         };
         Rehearsal: components["schemas"]["RehearsalSummary"] & {
+            /** @description Why there is no report. Only if the status is failed. */
+            problem?: string;
             schemaSql: string;
             migrationSql: string;
             settings: components["schemas"]["RehearsalSettings"];
+        };
+        /** @enum {string} */
+        Verdict: "safe" | "risky" | "dangerous";
+        Report: {
+            verdict: components["schemas"]["Verdict"];
+            /** @description The reasons for the verdict, worst first */
+            findings: components["schemas"]["Finding"][];
+            statements: components["schemas"]["StatementReport"][];
+            requests: components["schemas"]["RequestReport"][];
+            tables: components["schemas"]["TableReport"][];
+        };
+        Finding: {
+            /** @enum {string} */
+            level: "note" | "risky" | "dangerous";
+            /** @description Position in statements, from 1. 0 if it is about all of them. */
+            statement: number;
+            text: string;
+        };
+        StatementReport: {
+            sql: string;
+            /** @description Line in the migration. 0 if we added the statement. */
+            line: number;
+            /**
+             * Format: double
+             * @description Since the start of the migration
+             */
+            startedMs: number;
+            /** Format: double */
+            tookMs: number;
+            /**
+             * Format: double
+             * @description The part of tookMs that it waited for a lock itself
+             */
+            queuedMs: number;
+            locks: components["schemas"]["LockReport"][];
+            waits: components["schemas"]["WaitReport"][];
+        };
+        LockReport: {
+            table: string;
+            /** @example ACCESS EXCLUSIVE */
+            mode: string;
+            blocksReads: boolean;
+            blocksWrites: boolean;
+            /**
+             * Format: double
+             * @description Includes the time that it queued for the lock
+             */
+            heldMs: number;
+        };
+        WaitReport: {
+            table: string;
+            /** @description The lock that the requests wanted, or "a row" */
+            for: string;
+            /** Format: double */
+            longestMs: number;
+        };
+        RequestReport: {
+            /** @enum {string} */
+            kind: "read" | "write";
+            table: string;
+            /**
+             * Format: double
+             * @description 99 of 100 were faster than this before the migration
+             */
+            usualMs: number;
+            /**
+             * Format: double
+             * @description During the migration. 0 if it was too quick to meet any.
+             */
+            slowestMs: number;
+            failed: number;
+        };
+        TableReport: {
+            name: string;
+            /** Format: int64 */
+            rows: number;
         };
         RehearsalPage: {
             items: components["schemas"]["RehearsalSummary"][];
@@ -252,6 +352,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Rehearsal"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
                 };
             };
             default: components["responses"]["Problem"];

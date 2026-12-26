@@ -23,6 +23,25 @@ type Rehearsal struct {
 	TrafficRate     int32
 	OneTransaction  bool
 	CreatedAt       time.Time
+	StartedAt       *time.Time
+	FinishedAt      *time.Time
+	Verdict         string
+	// Why there is no report, in words for the user.
+	Problem string
+}
+
+// The work that is left. A row disappears when its rehearsal is done.
+type RehearsalJob struct {
+	RehearsalID uuid.UUID
+	Attempts    int32
+	LeasedBy    string
+	// A worker may take the job from this moment. The worker that has it keeps moving this forward.
+	FreeAt time.Time
+}
+
+type RehearsalReport struct {
+	RehearsalID uuid.UUID
+	Report      []byte
 }
 
 // One row per running worker, refreshed every few seconds.
