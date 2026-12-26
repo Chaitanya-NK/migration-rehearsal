@@ -2,7 +2,7 @@
 
 Test a PostgreSQL migration before production does. Migration Rehearsal will run it on a throwaway database under simulated traffic, show what it blocks, and try a safer version.
 
-**Status: milestone 3.** `rehearse run` gives a verdict on the command line. The API and its worker do the same in the background. The console is growing screen by screen.
+**Status: milestone 4.** You can rehearse a migration from the console or the command line, watch it live, and read a full report. On the command line, `--safer` also writes a safer version and rehearses it.
 
 ## Start
 
@@ -31,6 +31,12 @@ Run `make` to list them. The two you will use most are `make check`, which runs 
 
 The database tests run only when `TEST_DATABASE_URL` is set, which `.env` does for you.
 
+To rehearse a migration, and a safer version if it needs one:
+
+```bash
+go run ./cmd/rehearse run --schema test/scenarios/shop/schema.sql --one-transaction --safer test/scenarios/shop/add_column.sql
+```
+
 ## Layout
 
 ```
@@ -38,6 +44,7 @@ api/                 The API contract; Go and TypeScript are generated from it
 cmd/                 api, worker, migrate, rehearse
 internal/domain      Product rules, with no I/O
 internal/app         Use cases and the interfaces they need
+internal/engine      Test data, traffic, locks, verdict and safer versions
 internal/adapters    PostgreSQL today; Docker, S3, SES and GitHub later
 internal/transport   HTTP server and Go client
 internal/platform    Config, logging, errors, start and stop

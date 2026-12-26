@@ -9,6 +9,8 @@ require (
 	github.com/jackc/pgx/v5 v5.14.0
 	github.com/oapi-codegen/runtime v1.10.0
 	github.com/pressly/goose/v3 v3.30.2
+	github.com/sqlc-dev/oliphant v0.2.1
+	google.golang.org/protobuf v1.36.12
 )
 
 require (

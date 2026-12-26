@@ -8,9 +8,11 @@ import (
 	"io"
 	"os"
 	"text/tabwriter"
+	"time"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/docker"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/pipeline"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/rewrite"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/verdict"
 )
@@ -21,6 +23,7 @@ func rehearse(ctx context.Context, args []string, out io.Writer) error {
 	schemaFile := flags.String("schema", "", "SQL file with the schema before the migration (required)")
 	rows := flags.Int64("rows", 100_000, "rows to create in each table")
 	rate := flags.Int("traffic", 200, "requests per second to send")
+	safer := flags.Bool("safer", false, "if the migration is risky, write a safer version and rehearse that too")
 	one := flags.Bool("one-transaction", false, "run the whole file in one transaction, as many tools do")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -32,8 +35,7 @@ func rehearse(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("read the migration: %w", err)
 	}
-	statements, err := runner.Split(string(file))
-	if err != nil {
+	if _, err := runner.Split(string(file)); err != nil {
 		return fmt.Errorf("read %s: %w", flags.Arg(0), err)
 	}
 
@@ -42,22 +44,100 @@ func rehearse(ctx context.Context, args []string, out io.Writer) error {
 		return fmt.Errorf("read the schema: %w", err)
 	}
 
-	return withSandbox(ctx, out, "", 0, func(box *docker.Sandbox) error {
-		done, err := pipeline.Run(ctx, pipeline.Input{
-			AdminURL: box.AdminURL, MigratorURL: box.MigratorURL, Schema: string(schema), Statements: statements,
-			Rows: *rows, TrafficRate: *rate, OneTransaction: *one,
-			On: func(e pipeline.Event) {
-				if e.Text != "" {
-					_, _ = fmt.Fprintln(out, "  "+e.Text)
-				}
-			},
-		})
-		if err != nil {
+	in := pipeline.Input{
+		Schema: string(schema), Migration: string(file), Rows: *rows, TrafficRate: *rate, OneTransaction: *one,
+		On: func(e pipeline.Event) {
+			if e.Text != "" {
+				_, _ = fmt.Fprintln(out, "  "+e.Text)
+			}
+		},
+	}
+	original, err := rehearseOnce(ctx, out, in)
+	if err != nil {
+		return err
+	}
+	if *safer && original.Report.Level > verdict.Note {
+		if err := rehearseSafer(ctx, out, in, original); err != nil {
+			return err
+		}
+	}
+	if original.Report.Level == verdict.Dangerous {
+		return errors.New("this migration is dangerous") // so that a CI job can stop
+	}
+	return nil
+}
+
+// rehearseOnce starts a new sandbox, so that every version meets the same data.
+func rehearseOnce(ctx context.Context, out io.Writer, in pipeline.Input) (pipeline.Outcome, error) {
+	var done pipeline.Outcome
+	err := withSandbox(ctx, out, "", 0, func(box *docker.Sandbox) (err error) {
+		in.AdminURL, in.MigratorURL = box.AdminURL, box.MigratorURL
+		if done, err = pipeline.Run(ctx, in); err != nil {
 			return err
 		}
 		printSteps(out, done.Migration)
 		return printReport(out, done.Migration, done.Report)
 	})
+	return done, err
+}
+
+// rehearseSafer shows a safer version, rehearses it, and compares the two.
+func rehearseSafer(ctx context.Context, out io.Writer, in pipeline.Input, original pipeline.Outcome) error {
+	plan := original.Safer
+	if plan.SQL == "" {
+		_, _ = fmt.Fprintln(out, "\nThere is no safer version that we can write for you.")
+		printNotes(out, "WHAT YOU CAN DO", plan.Advice)
+		return nil
+	}
+	_, _ = fmt.Fprintf(out, "\nSAFER VERSION\n\n%s", plan.SQL)
+	printNotes(out, "WHAT IS DIFFERENT", plan.Changes)
+	printNotes(out, "WHAT YOU STILL HAVE TO SOLVE", plan.Advice)
+	_, _ = fmt.Fprintln(out, "\nRehearsing the safer version.")
+
+	in.Migration, in.OneTransaction = plan.SQL, false
+	better, err := rehearseOnce(ctx, out, in)
+	if err != nil {
+		return err
+	}
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(w, "\n\tORIGINAL\tSAFER")
+	_, _ = fmt.Fprintf(w, "verdict\t%s\t%s\n", original.Report.Level, better.Report.Level)
+	_, _ = fmt.Fprintf(w, "slowest request\t%s\t%s\n", round(slowest(original.Report)), round(slowest(better.Report)))
+	_, _ = fmt.Fprintf(w, "requests in trouble\t%d\t%d\n", inTrouble(original.Report), inTrouble(better.Report))
+	_, _ = fmt.Fprintf(w, "migration time\t%s\t%s\n", round(original.Migration.Took), round(better.Migration.Took))
+	return w.Flush()
+}
+
+func printNotes(out io.Writer, title string, notes []rewrite.Note) {
+	if len(notes) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(out, "\n%s\n", title)
+	for _, n := range notes {
+		where := ""
+		if n.Line > 0 {
+			where = fmt.Sprintf("line %d: ", n.Line)
+		}
+		_, _ = fmt.Fprintf(out, "  %s%s\n", where, n.Text)
+	}
+}
+
+func slowest(report verdict.Report) time.Duration {
+	var out time.Duration
+	for _, i := range report.Impact {
+		out = max(out, i.During.Max)
+	}
+	return out
+}
+
+func inTrouble(report verdict.Report) int {
+	count := 0
+	for _, i := range report.Impact {
+		for _, t := range i.Troubles {
+			count += t.Requests
+		}
+	}
+	return count
 }
 
 func printSteps(out io.Writer, result runner.Result) {
@@ -80,8 +160,6 @@ func printSteps(out io.Writer, result runner.Result) {
 	}
 }
 
-// printReport returns an error for a dangerous migration, so that the command
-// fails and a CI job can stop.
 func printReport(out io.Writer, result runner.Result, report verdict.Report) error {
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(w, "\nREQUESTS\tUSUALLY (P99)\tDURING (SLOWEST)\tFAILED")
@@ -103,9 +181,6 @@ func printReport(out io.Writer, result runner.Result, report verdict.Report) err
 			_, _ = fmt.Fprintf(out, "  %s", pipeline.OneLine(result.Steps[f.Step].SQL))
 		}
 		_, _ = fmt.Fprintf(out, "\n  %s\n", f.Text)
-	}
-	if report.Level == verdict.Dangerous {
-		return errors.New("this migration is dangerous")
 	}
 	return nil
 }
