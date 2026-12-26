@@ -8,10 +8,12 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"text/tabwriter"
 	"time"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/docker"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/seed"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/traffic"
 )
 
 // sandbox starts a sandbox to explore, and destroys it on Ctrl+C.
@@ -19,8 +21,12 @@ func sandbox(ctx context.Context, args []string, out io.Writer) (err error) {
 	flags := flag.NewFlagSet("sandbox", flag.ContinueOnError)
 	schemaFile := flags.String("schema", "", "SQL file with the schema to load (default none)")
 	rows := flags.Int64("rows", 10_000, "rows to create in each table")
+	rate := flags.Int("traffic", 0, "requests per second to send (default none)")
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	if *rate > 0 && *schemaFile == "" {
+		return errors.New("--traffic needs tables; add --schema")
 	}
 	var schema []byte
 	if *schemaFile != "" {
@@ -60,6 +66,9 @@ func sandbox(ctx context.Context, args []string, out io.Writer) (err error) {
 
 Press Ctrl+C to destroy it.
 `, time.Since(start).Round(10*time.Millisecond), password, box.ContainerID, docker.Migrator, docker.Database)
+	if *rate > 0 {
+		return watchTraffic(ctx, out, box, *rate)
+	}
 	<-ctx.Done()
 	return nil
 }
@@ -84,4 +93,45 @@ func fillSandbox(ctx context.Context, out io.Writer, box *docker.Sandbox, schema
 		}
 	}
 	return nil
+}
+
+// watchTraffic sends traffic until Ctrl+C. It prints a line every second, and a
+// summary at the end.
+func watchTraffic(ctx context.Context, out io.Writer, box *docker.Sandbox, rate int) error {
+	opts := traffic.DefaultOptions()
+	opts.Rate = rate
+	run, err := traffic.Start(ctx, box.MigratorURL, opts)
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(out, "\nSending %d requests per second.\n", rate)
+
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+		case now := <-tick.C:
+			s := run.Status()
+			_, _ = fmt.Fprintf(out, "%s  %4d answered, %d failed, slowest %s\n", now.Format(time.TimeOnly), s.Finished, s.Failed, round(s.Slowest))
+			for _, w := range s.Stuck {
+				_, _ = fmt.Fprintf(out, "          STUCK: %s %s, %d requests, longest %s\n", w.Kind, w.Table, w.Requests, round(w.Longest))
+			}
+		}
+	}
+
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(w, "\nOPERATION\tREQUESTS\tFAILED\tMEDIAN\tP99\tMAX\tFIRST ERROR")
+	for _, s := range traffic.Summarize(run.Stop(0)) {
+		_, _ = fmt.Fprintf(w, "%s %s\t%d\t%d\t%s\t%s\t%s\t%s\n",
+			s.Kind, s.Table, s.Requests, s.Failed, round(s.Median), round(s.P99), round(s.Max), s.FirstError)
+	}
+	return w.Flush()
+}
+
+func round(d time.Duration) time.Duration {
+	if d > time.Second {
+		return d.Round(10 * time.Millisecond)
+	}
+	return d.Round(100 * time.Microsecond)
 }
