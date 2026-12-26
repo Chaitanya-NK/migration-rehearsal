@@ -1,78 +1,94 @@
-import { Alert, Button, buttonVariants, EmptyState, RepeatIcon, Spinner } from "@rehearsal/ui";
-import { ApiError } from "@rehearsal/api-client";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "react-router";
+import { type ReactNode, useState } from "react";
+import { ApiError, type Rehearsal } from "@rehearsal/api-client";
+import {
+  Alert,
+  Badge,
+  Button,
+  buttonVariants,
+  EmptyState,
+  RepeatIcon,
+  SegmentedControl,
+  Spinner,
+} from "@rehearsal/ui";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useParams, useSearchParams } from "react-router";
 import { api } from "@/lib/api";
-import { Card } from "@/lib/card";
-import { ago, count, exactTime } from "@/lib/format";
+import { ago, count, duration, exactTime } from "@/lib/format";
 import { Page } from "@/lib/page";
+import { CancelButton } from "./cancel-button";
+import { stageBadge } from "./live";
+import { NoReport, Result } from "./result";
+import { RunView } from "./run-view";
 import { isActive, StatusBadge } from "./status-badge";
+import { useLiveEvents } from "./use-live-events";
 
-const parents = [{ label: "Rehearsals", href: "/" }];
-
-/** One rehearsal. The live view and the full report will replace the middle part. */
+/** One rehearsal: its run, live or recorded, and its report. */
 export function RehearsalPage() {
   const { id = "" } = useParams();
-  const queryClient = useQueryClient();
   const { data, error } = useQuery({
     queryKey: ["rehearsal", id],
     queryFn: ({ signal }) => api.rehearsal(id, signal),
-    refetchInterval: ({ state }) => (state.data && isActive(state.data.status) ? 1_000 : false),
-  });
-  const report = useQuery({
-    queryKey: ["report", id],
-    queryFn: ({ signal }) => api.report(id, signal),
-    enabled: data?.status === "finished",
-    staleTime: Infinity, // a report never changes
-  });
-  const cancel = useMutation({
-    mutationFn: () => api.cancelRehearsal(id),
-    onSuccess: (cancelled) => queryClient.setQueryData(["rehearsal", id], cancelled),
+    // The live events say when it ends. This is for the case that they do not arrive.
+    refetchInterval: ({ state }) => (state.data && isActive(state.data.status) ? 10_000 : false),
   });
 
-  if (error && !data) {
-    const missing = error instanceof ApiError && [400, 404].includes(error.status);
-    return (
-      <EmptyState
-        title={missing ? "There is no such rehearsal" : "The rehearsal could not be loaded"}
-        description={missing ? "The link may be old." : error.message}
-        actions={
-          <Link to="/" className={buttonVariants()}>
-            Go to rehearsals
-          </Link>
-        }
-      />
-    );
-  }
-  if (!data) {
-    return (
-      <div className="flex items-center gap-3 text-muted" role="status">
-        <Spinner size="sm" /> Loading…
-      </div>
-    );
-  }
-
-  const { settings } = data;
+  // The key gives another rehearsal a fresh start.
+  if (data) return <Loaded key={id} rehearsal={data} />;
+  if (!error) return null; // the page transition shows a spinner
+  const missing = error instanceof ApiError && [400, 404].includes(error.status);
   return (
-    <Page
-      title={data.name}
-      parents={parents}
-      description={
-        <span className="flex flex-wrap items-center gap-2">
-          <StatusBadge status={data.status} verdict={data.verdict} />
-          <span title={exactTime(data.createdAt)}>
-            {`PostgreSQL ${settings.postgresVersion}, ${count(settings.rows ?? 0)} rows in each table, ${ago(data.createdAt)}`}
-          </span>
-        </span>
-      }
+    <EmptyState
+      title={missing ? "There is no such rehearsal" : "The rehearsal could not be loaded"}
+      description={missing ? "The link may be old." : error.message}
       actions={
-        isActive(data.status) ? (
-          <Button variant="destructive" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
-            Cancel run
-          </Button>
+        <Link to="/" className={buttonVariants()}>
+          Go to rehearsals
+        </Link>
+      }
+    />
+  );
+}
+
+const views = [
+  { value: "report", label: "Report" },
+  { value: "run", label: "Run" },
+];
+
+function Loaded({ rehearsal }: { rehearsal: Rehearsal }) {
+  const { id, status, verdict } = rehearsal;
+  const active = isActive(status);
+  // Somebody who watched the run stays there when it ends. Others want the report.
+  const [watched] = useState(active);
+  const [params, setParams] = useSearchParams();
+  const view = active ? "run" : (params.get("view") ?? (watched ? "run" : "report"));
+  const show = (next: string) => setParams({ view: next }, { replace: true });
+
+  const queryClient = useQueryClient();
+  const run = useLiveEvents(id, view === "run", () => {
+    if (!active) return;
+    void queryClient.invalidateQueries({ queryKey: ["rehearsal", id] });
+    void queryClient.invalidateQueries({ queryKey: ["rehearsals"] });
+  });
+  const stage = active ? stageBadge(run.events) : undefined;
+
+  return (
+    <Frame
+      rehearsal={rehearsal}
+      badge={
+        stage ? (
+          <Badge variant="soft" dot="pulse">
+            {run.over ? "Finishing" : stage}
+          </Badge>
+        ) : (
+          <StatusBadge status={status} verdict={verdict} />
+        )
+      }
+      action={
+        active ? (
+          <CancelButton id={id} />
         ) : (
           <Link
-            to={`/rehearsals/new?from=${data.id}`}
+            to={`/rehearsals/new?from=${id}`}
             className={buttonVariants({ variant: "outline" })}
           >
             <RepeatIcon size={16} />
@@ -81,45 +97,90 @@ export function RehearsalPage() {
         )
       }
     >
-      {isActive(data.status) ? (
-        <div className="flex items-center gap-3 text-muted" role="status">
-          <Spinner size="sm" />
-          {data.status === "queued" ? "Waiting for a worker…" : "Running…"}
+      {active ? null : (
+        <div className={`flex flex-col items-start gap-6 ${appear}`}>
+          <SegmentedControl
+            aria-label="What to show"
+            options={views}
+            defaultValue="report"
+            value={view}
+            onValueChange={show}
+          />
+          {view === "run" ? (
+            <Ending rehearsal={rehearsal} onOpenReport={() => show("report")} />
+          ) : null}
         </div>
-      ) : null}
-      {data.status === "cancelled" ? (
-        <Alert tone="info" title="This rehearsal was cancelled">
-          Its throwaway database is gone, and there is no verdict.
-        </Alert>
-      ) : null}
-      {data.problem ? (
-        <Alert tone="danger" title="This rehearsal has no result">
-          {data.problem}
-        </Alert>
-      ) : null}
-      {cancel.error ? (
-        <Alert tone="danger" title="It could not be cancelled">
-          {cancel.error.message}
-        </Alert>
-      ) : null}
-      {report.data ? (
-        <Card title="Findings">
-          {report.data.findings.length === 0 ? (
-            <p className="text-muted">Nothing got in the way of the traffic.</p>
-          ) : (
-            <ul className="flex flex-col gap-4">
-              {report.data.findings.map((finding, i) => (
-                <li key={i} className="flex flex-col gap-1">
-                  <span className="font-mono text-[13px]">
-                    {report.data.statements[finding.statement - 1]?.sql ?? "The whole migration"}
-                  </span>
-                  <span className="text-muted">{finding.text}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      ) : null}
+      )}
+      {view === "run" ? (
+        active || run.over ? (
+          <RunView rehearsal={rehearsal} {...run} over={!active} />
+        ) : (
+          <div role="status" className="flex items-center gap-3 text-muted">
+            <Spinner size="sm" /> Loading the recording…
+          </div>
+        )
+      ) : (
+        <div className={appear}>
+          <Result rehearsal={rehearsal} />
+        </div>
+      )}
+    </Frame>
+  );
+}
+
+const appear =
+  "transition-[opacity,translate] duration-500 ease-out starting:translate-y-2 starting:opacity-0";
+
+const endings = {
+  dangerous: { tone: "danger", title: "This migration is dangerous" },
+  risky: { tone: "warning", title: "This migration is risky" },
+  safe: { tone: "success", title: "This migration is safe" },
+} as const;
+
+/** Tells somebody who looks at the run how it ended. */
+function Ending({ rehearsal, onOpenReport }: { rehearsal: Rehearsal; onOpenReport: () => void }) {
+  if (!rehearsal.verdict) return <NoReport rehearsal={rehearsal} />;
+  return (
+    <Alert
+      {...endings[rehearsal.verdict]}
+      className="w-full"
+      action={
+        <Button size="sm" variant="outline" onClick={onOpenReport}>
+          See the report
+        </Button>
+      }
+    >
+      {rehearsal.longestWaitMs > 0
+        ? `The longest wait was ${duration(rehearsal.longestWaitMs)}.`
+        : "It was too quick to meet any request."}
+    </Alert>
+  );
+}
+
+type FrameProps = {
+  rehearsal: Rehearsal;
+  badge: ReactNode;
+  action: ReactNode;
+  children: ReactNode;
+};
+
+function Frame({ rehearsal, badge, action, children }: FrameProps) {
+  const { name, createdAt, settings } = rehearsal;
+  return (
+    <Page
+      title={name}
+      parents={[{ label: "Rehearsals", href: "/" }]}
+      description={
+        <span className="flex flex-wrap items-center gap-2">
+          {badge}
+          <span title={exactTime(createdAt)}>
+            {`PostgreSQL ${settings.postgresVersion}, ${count(settings.rows ?? 0)} rows in each table, ${ago(createdAt)}`}
+          </span>
+        </span>
+      }
+      actions={action}
+    >
+      {children}
     </Page>
   );
 }
