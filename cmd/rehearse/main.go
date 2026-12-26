@@ -20,6 +20,7 @@ import (
 const usage = `Usage: rehearse <command>
 
 Commands:
+  run       Rehearse a migration under traffic, and show what it locks
   sandbox   Start a throwaway PostgreSQL to explore, until you press Ctrl+C
   status    Show whether the service is working
   version   Print the version of this program
@@ -38,6 +39,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	case "version":
 		_, err := fmt.Fprintln(out, buildinfo.Version)
 		return err
+	case "run":
+		return rehearse(ctx, args[1:], out)
 	case "sandbox":
 		return sandbox(ctx, args[1:], out)
 	case "status":

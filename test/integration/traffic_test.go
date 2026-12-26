@@ -2,15 +2,12 @@ package integration
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/docker"
-	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/seed"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/traffic"
 )
 
@@ -18,17 +15,7 @@ import (
 // to the migrator, who can get in the way.
 func startTraffic(t *testing.T, opts traffic.Options) (*traffic.Run, *pgx.Conn) {
 	t.Helper()
-	schema, err := os.ReadFile("../scenarios/shop/schema.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sandbox := startSandbox(t, docker.DefaultOptions())
-	if err := seed.LoadSchema(t.Context(), sandbox.MigratorURL, string(schema)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := seed.Run(t.Context(), sandbox.AdminURL, seed.Options{Rows: 2000}); err != nil {
-		t.Fatal(err)
-	}
+	sandbox := shop(t, 2000)
 	conn := connect(t, sandbox.MigratorURL)
 	run, err := traffic.Start(t.Context(), sandbox.MigratorURL, opts)
 	if err != nil {
