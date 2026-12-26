@@ -11,9 +11,15 @@
     "build": "pnpm --filter @rehearsal/console build",
     "generate": "pnpm --filter @rehearsal/api-client generate",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "lint": "eslint web --max-warnings 0",
+    "format": "prettier --write web .github package.json",
+    "format:check": "prettier --check web .github package.json"
   },
   "devDependencies": {
+    "@rehearsal/config": "workspace:*",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
     "typescript": "^5.9.3"
   }
 }

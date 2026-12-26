@@ -1,13 +1,30 @@
 package config_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/example/migration-rehearsal/internal/platform/config"
 )
 
+// clearEnv hides the developer's own settings, such as those loaded from .env.
+// Setenv puts each one back when the test ends.
+func clearEnv(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{
+		"APP_ENV", "LOG_LEVEL", "DATABASE_URL", "API_ADDR", "SHUTDOWN_TIMEOUT",
+		"WORKER_STALE_AFTER", "WORKER_ID", "WORKER_HEARTBEAT_INTERVAL",
+	} {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestLoadUsesDefaults(t *testing.T) {
+	clearEnv(t)
 	t.Setenv("DATABASE_URL", "postgres://app:secret@localhost:5432/app")
 	cfg, err := config.Load[config.API]()
 	if err != nil {
@@ -30,7 +47,7 @@ func TestLoadRejectsBadValues(t *testing.T) {
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv("DATABASE_URL", "") // ignore any value from the developer's shell
+			clearEnv(t)
 			for k, v := range tc.env {
 				t.Setenv(k, v)
 			}

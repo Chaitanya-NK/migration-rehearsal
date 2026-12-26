@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.gen.go linguist-generated
+*.gen.ts linguist-generated
+internal/adapters/postgres/dbgen/** linguist-generated
+pnpm-lock.yaml linguist-generated

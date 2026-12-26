@@ -1,0 +1,69 @@
+version: "2"
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - contextcheck
+    - depguard
+    - errorlint
+    - exhaustive
+    - gosec
+    - misspell
+    - nilnil
+    - noctx
+    - nolintlint
+    - revive
+    - sloglint
+    - unconvert
+    - unparam
+    - wrapcheck
+  settings:
+    exhaustive: { default-signifies-exhaustive: true }
+    nolintlint: { require-explanation: true, require-specific: true }
+    sloglint: { context: scope, static-msg: true }
+    wrapcheck:
+      ignore-package-globs: ["github.com/example/migration-rehearsal/*"]
+    revive:
+      rules:
+        - { name: exported }
+        - { name: package-comments }
+        - { name: context-as-argument }
+        - { name: var-naming }
+    # These rules keep the architecture honest. See docs/adr/0002.
+    depguard:
+      rules:
+        domain:
+          files: ["**/internal/domain/**", "!$test"]
+          list-mode: strict
+          allow: ["$gostd"]
+        app:
+          files: ["**/internal/app/**", "!$test"]
+          list-mode: strict
+          allow:
+            - $gostd
+            - github.com/example/migration-rehearsal/internal/domain
+            - github.com/example/migration-rehearsal/internal/platform/apperr
+        platform:
+          files: ["**/internal/platform/**"]
+          deny:
+            - { pkg: github.com/example/migration-rehearsal/internal/domain, desc: "platform code must not know the product" }
+            - { pkg: github.com/example/migration-rehearsal/internal/app, desc: "platform code must not know the product" }
+            - { pkg: github.com/example/migration-rehearsal/internal/adapters, desc: "platform code must not know the product" }
+            - { pkg: github.com/example/migration-rehearsal/internal/transport, desc: "platform code must not know the product" }
+        transport:
+          files: ["**/internal/transport/**"]
+          deny:
+            - { pkg: github.com/example/migration-rehearsal/internal/adapters, desc: "call a use case in internal/app instead" }
+        adapters:
+          files: ["**/internal/adapters/**"]
+          deny:
+            - { pkg: github.com/example/migration-rehearsal/internal/transport, desc: "adapters must not know about HTTP" }
+  exclusions:
+    generated: lax
+    rules:
+      - { path: _test\.go, linters: [gosec, wrapcheck] }
+      - { path: ^cmd/, linters: [wrapcheck] }
+formatters:
+  enable: [gofumpt, goimports]
+  settings:
+    goimports: { local-prefixes: [github.com/example/migration-rehearsal] }

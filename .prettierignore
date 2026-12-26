@@ -1,0 +1,3 @@
+**/dist
+**/*.gen.ts
+web/packages/ui/src/components/kinetic

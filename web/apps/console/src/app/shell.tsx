@@ -44,7 +44,11 @@ function Navigation({ onNavigate, className }: { onNavigate?: () => void; classN
   };
 
   return (
-    <Sidebar header={<Brand />} className={className} onClick={followLink}>
+    <Sidebar
+      header={<Brand />}
+      className={`[&_a[aria-current=page]]:bg-surface-raised ${className ?? ""}`}
+      onClick={followLink}
+    >
       <SidebarSection title="Rehearse">
         <SidebarItem
           label="Rehearsals"

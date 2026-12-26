@@ -1,0 +1,57 @@
+# One production host. Set the variables listed in prod.env.example.
+name: rehearsal
+
+x-service: &service
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment: { POSTGRES_USER: rehearsal, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}", POSTGRES_DB: rehearsal }
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rehearsal"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *service
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX}/migrate:${VERSION:?set VERSION}
+    restart: "no"
+    environment:
+      DATABASE_URL: "${DATABASE_URL:?set DATABASE_URL}"
+      APP_ENV: production
+    depends_on: { postgres: { condition: service_healthy } }
+
+  api:
+    <<: *service
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX}/api:${VERSION:?set VERSION}
+    environment:
+      DATABASE_URL: "${DATABASE_URL:?set DATABASE_URL}"
+      APP_ENV: production
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+  worker:
+    <<: *service
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX}/worker:${VERSION:?set VERSION}
+    environment:
+      DATABASE_URL: "${DATABASE_URL:?set DATABASE_URL}"
+      APP_ENV: production
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+  console:
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX}/console:${VERSION:?set VERSION}
+    restart: unless-stopped
+    environment: { SITE_ADDRESS: "${SITE_ADDRESS:?set SITE_ADDRESS}" }
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy:/data"]
+    depends_on: [api]
+
+volumes:
+  postgres:
+  caddy:
