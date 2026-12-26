@@ -68,20 +68,29 @@ func (s Rehearsals) Cancel(ctx context.Context, id string) (rehearsal.Rehearsal,
 	return r, nil
 }
 
+// statsDays is how far back Stats looks.
+const statsDays = 30
+
+// Stats sums up the last 30 days, including today.
+func (s Rehearsals) Stats(ctx context.Context) (rehearsal.Stats, error) {
+	today := s.Now().UTC().Truncate(24 * time.Hour)
+	return s.Store.Stats(ctx, today.AddDate(0, 0, 1-statsDays), statsDays)
+}
+
 // Page is a part of a long list. Next is empty on the last page.
 type Page struct {
 	Items []rehearsal.Rehearsal
 	Next  string
 }
 
-// List returns the newest rehearsals, or those older than before.
-func (s Rehearsals) List(ctx context.Context, before string, limit int) (Page, error) {
+// List returns the newest rehearsals that match.
+func (s Rehearsals) List(ctx context.Context, filter rehearsal.Filter, limit int) (Page, error) {
 	if limit < 1 {
 		limit = defaultPage
 	}
 	limit = min(limit, maxPage)
 	// Ask for one more than we need, to learn whether there is a next page.
-	items, err := s.Store.List(ctx, before, limit+1)
+	items, err := s.Store.List(ctx, filter, limit+1)
 	if err != nil {
 		return Page{}, err
 	}

@@ -82,7 +82,7 @@ func (j Jobs) Finish(ctx context.Context, job app.Job, report rehearsal.Report) 
 	}
 	n, err := j.q.FinishJob(ctx, dbgen.FinishJobParams{
 		ID: uuid.MustParse(job.ID), WorkerID: job.WorkerID, Attempt: attempt(job.Attempt),
-		Report: document, Verdict: string(report.Verdict),
+		Report: document, Verdict: string(report.Verdict), LongestWaitMs: report.LongestWaitMs(),
 	})
 	return stillOurs("save the report", n, err)
 }

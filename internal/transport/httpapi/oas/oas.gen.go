@@ -249,11 +249,14 @@ type Problem struct {
 
 // Rehearsal defines model for Rehearsal.
 type Rehearsal struct {
-	CreatedAt    time.Time          `json:"createdAt"`
-	FinishedAt   *time.Time         `json:"finishedAt,omitempty"`
-	Id           openapi_types.UUID `json:"id"`
-	MigrationSql string             `json:"migrationSql"`
-	Name         string             `json:"name"`
+	CreatedAt  time.Time          `json:"createdAt"`
+	FinishedAt *time.Time         `json:"finishedAt,omitempty"`
+	Id         openapi_types.UUID `json:"id"`
+
+	// LongestWaitMs The slowest request during the migration. 0 until the report is there, or if the migration met no request.
+	LongestWaitMs float64 `json:"longestWaitMs"`
+	MigrationSql  string  `json:"migrationSql"`
+	Name          string  `json:"name"`
 
 	// Problem Why there is no report. Only if the status is failed.
 	Problem   *string `json:"problem,omitempty"`
@@ -310,6 +313,22 @@ type RehearsalSettings struct {
 // RehearsalStage defines model for RehearsalStage.
 type RehearsalStage string
 
+// RehearsalStats defines model for RehearsalStats.
+type RehearsalStats struct {
+	Dangerous     int     `json:"dangerous"`
+	LongestWaitMs float64 `json:"longestWaitMs"`
+
+	// LongestWaitName The rehearsal with the longest wait
+	LongestWaitName string `json:"longestWaitName"`
+
+	// MedianMs From the start of a rehearsal to its report
+	MedianMs float64 `json:"medianMs"`
+
+	// PerDay The rehearsals of each day. The last one is today.
+	PerDay []int `json:"perDay"`
+	Total  int   `json:"total"`
+}
+
 // RehearsalStatus defines model for RehearsalStatus.
 type RehearsalStatus string
 
@@ -318,10 +337,13 @@ type RehearsalSummary struct {
 	CreatedAt  time.Time          `json:"createdAt"`
 	FinishedAt *time.Time         `json:"finishedAt,omitempty"`
 	Id         openapi_types.UUID `json:"id"`
-	Name       string             `json:"name"`
-	StartedAt  *time.Time         `json:"startedAt,omitempty"`
-	Status     RehearsalStatus    `json:"status"`
-	Verdict    *Verdict           `json:"verdict,omitempty"`
+
+	// LongestWaitMs The slowest request during the migration. 0 until the report is there, or if the migration met no request.
+	LongestWaitMs float64         `json:"longestWaitMs"`
+	Name          string          `json:"name"`
+	StartedAt     *time.Time      `json:"startedAt,omitempty"`
+	Status        RehearsalStatus `json:"status"`
+	Verdict       *Verdict        `json:"verdict,omitempty"`
 }
 
 // Report defines model for Report.
@@ -428,6 +450,10 @@ type ListRehearsalsParams struct {
 
 	// Limit How many to return, at most 100
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Search A part of the name, in upper or lower case
+	Search  *string  `form:"search,omitempty" json:"search,omitempty"`
+	Verdict *Verdict `form:"verdict,omitempty" json:"verdict,omitempty"`
 }
 
 // WatchRehearsalParams defines parameters for WatchRehearsal.
@@ -441,6 +467,9 @@ type CreateRehearsalJSONRequestBody = NewRehearsal
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetRehearsalStats Sum up the last 30 days
+	// (GET /api/v1/rehearsal-stats)
+	GetRehearsalStats(w http.ResponseWriter, r *http.Request)
 	// ListRehearsals List rehearsals, newest first
 	// (GET /api/v1/rehearsals)
 	ListRehearsals(w http.ResponseWriter, r *http.Request, params ListRehearsalsParams)
@@ -466,6 +495,12 @@ type ServerInterface interface {
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 type Unimplemented struct{}
+
+// GetRehearsalStats Sum up the last 30 days
+// (GET /api/v1/rehearsal-stats)
+func (_ Unimplemented) GetRehearsalStats(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
 
 // ListRehearsals List rehearsals, newest first
 // (GET /api/v1/rehearsals)
@@ -518,6 +553,20 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc func(http.Handler) http.Handler
 
+// GetRehearsalStats operation middleware
+func (siw *ServerInterfaceWrapper) GetRehearsalStats(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRehearsalStats(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListRehearsals operation middleware
 func (siw *ServerInterfaceWrapper) ListRehearsals(w http.ResponseWriter, r *http.Request) {
 
@@ -549,6 +598,32 @@ func (siw *ServerInterfaceWrapper) ListRehearsals(w http.ResponseWriter, r *http
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "search" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "search", r.URL.Query(), &params.Search, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "search"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "search", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "verdict" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "verdict", r.URL.Query(), &params.Verdict, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "verdict"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "verdict", Err: err})
 		}
 		return
 	}
@@ -844,6 +919,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/api/v1/rehearsals", wrapper.CreateRehearsal)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/rehearsal-stats", wrapper.GetRehearsalStats)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/rehearsals/{id}", wrapper.GetRehearsal)
 	})
 	r.Group(func(r chi.Router) {
@@ -860,6 +938,44 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 }
 
 type ProblemApplicationProblemPlusJSONResponse Problem
+
+type GetRehearsalStatsRequestObject struct {
+}
+
+type GetRehearsalStatsResponseObject interface {
+	VisitGetRehearsalStatsResponse(w http.ResponseWriter) error
+}
+
+type GetRehearsalStats200JSONResponse RehearsalStats
+
+func (response GetRehearsalStats200JSONResponse) VisitGetRehearsalStatsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRehearsalStatsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetRehearsalStatsdefaultApplicationProblemPlusJSONResponse) VisitGetRehearsalStatsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type ListRehearsalsRequestObject struct {
 	Params ListRehearsalsParams
@@ -1165,6 +1281,9 @@ func (response GetSystemStatusdefaultApplicationProblemPlusJSONResponse) VisitGe
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetRehearsalStats Sum up the last 30 days
+	// (GET /api/v1/rehearsal-stats)
+	GetRehearsalStats(ctx context.Context, request GetRehearsalStatsRequestObject) (GetRehearsalStatsResponseObject, error)
 	// ListRehearsals List rehearsals, newest first
 	// (GET /api/v1/rehearsals)
 	ListRehearsals(ctx context.Context, request ListRehearsalsRequestObject) (ListRehearsalsResponseObject, error)
@@ -1228,6 +1347,30 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// GetRehearsalStats operation middleware
+func (sh *strictHandler) GetRehearsalStats(w http.ResponseWriter, r *http.Request) {
+	var request GetRehearsalStatsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRehearsalStats(ctx, request.(GetRehearsalStatsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRehearsalStats")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRehearsalStatsResponseObject); ok {
+		if err := validResponse.VisitGetRehearsalStatsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // ListRehearsals operation middleware

@@ -1,9 +1,13 @@
 export {
   ActivityIcon,
+  CpuIcon,
   DatabaseIcon,
+  FileCodeIcon,
   MenuIcon,
   PlayCircleIcon,
+  PlayIcon,
+  PlusIcon,
+  RepeatIcon,
   RewindIcon,
   ServerIcon,
-  CpuIcon,
 } from "@kineticui/icons";

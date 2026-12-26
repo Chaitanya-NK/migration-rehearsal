@@ -16,6 +16,7 @@ import (
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/postgres"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/transport/apiclient"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/transport/httpapi"
@@ -147,3 +148,57 @@ func TestAPIExplainsBadRequests(t *testing.T) {
 		})
 	}
 }
+
+func TestFilterAndStats(t *testing.T) {
+	client, _, pool := newAPI(t)
+	jobs := postgres.NewJobs(pool)
+	for name, report := range map[string]rehearsal.Report{
+		"add_orders_index": {Verdict: rehearsal.VerdictDangerous, Requests: []rehearsal.RequestReport{{SlowestMs: 8400}, {SlowestMs: 3}}},
+		"100% safe":        {Verdict: rehearsal.VerdictSafe, Requests: []rehearsal.RequestReport{{SlowestMs: 14}}},
+	} {
+		if _, err := client.CreateRehearsalWithResponse(t.Context(), apiclient.NewRehearsal{Name: name, SchemaSql: "s", MigrationSql: "m"}); err != nil {
+			t.Fatal(err)
+		}
+		job, err := jobs.Claim(t.Context(), "w", time.Minute)
+		if err != nil || job == nil {
+			t.Fatal(job, err)
+		}
+		if err := jobs.Finish(t.Context(), *job, report); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := client.CreateRehearsalWithResponse(t.Context(), apiclient.NewRehearsal{Name: "still waiting", SchemaSql: "s", MigrationSql: "m"}); err != nil {
+		t.Fatal(err)
+	}
+
+	dangerous := apiclient.VerdictDangerous
+	for want, params := range map[string]apiclient.ListRehearsalsParams{
+		"add_orders_index": {Verdict: &dangerous},
+		"100% safe":        {Search: ptr("% SAFE")}, // no wildcard, and the case does not matter
+		"":                 {Verdict: &dangerous, Search: ptr("safe")},
+	} {
+		res, err := client.ListRehearsalsWithResponse(t.Context(), &params)
+		if err != nil || res.JSON200 == nil {
+			t.Fatalf("list: %v, %s", err, res.Body)
+		}
+		got := ""
+		for _, r := range res.JSON200.Items {
+			got += r.Name
+		}
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+
+	res, err := client.GetRehearsalStatsWithResponse(t.Context())
+	if err != nil || res.JSON200 == nil {
+		t.Fatalf("stats: %v, %s", err, res.Body)
+	}
+	s := res.JSON200
+	if s.Total != 3 || s.Dangerous != 1 || s.LongestWaitMs != 8400 || s.LongestWaitName != "add_orders_index" ||
+		len(s.PerDay) != 30 || s.PerDay[29] != 3 || s.PerDay[28] != 0 {
+		t.Errorf("stats = %+v", s)
+	}
+}
+
+func ptr[T any](value T) *T { return &value }

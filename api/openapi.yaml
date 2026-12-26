@@ -33,6 +33,13 @@ paths:
           in: query
           description: How many to return, at most 100
           schema: { type: integer, default: 20 }
+        - name: search
+          in: query
+          description: A part of the name, in upper or lower case
+          schema: { type: string }
+        - name: verdict
+          in: query
+          schema: { $ref: "#/components/schemas/Verdict" }
       responses:
         "200":
           description: One page of rehearsals
@@ -56,6 +63,19 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Rehearsal" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/rehearsal-stats:
+    get:
+      operationId: getRehearsalStats
+      summary: Sum up the last 30 days
+      tags: [rehearsals]
+      responses:
+        "200":
+          description: The numbers
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RehearsalStats" }
         default:
           $ref: "#/components/responses/Problem"
   /api/v1/rehearsals/{id}:
@@ -203,12 +223,16 @@ components:
           default: false
     RehearsalSummary:
       type: object
-      required: [id, name, status, createdAt]
+      required: [id, name, status, longestWaitMs, createdAt]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         status: { $ref: "#/components/schemas/RehearsalStatus" }
         verdict: { $ref: "#/components/schemas/Verdict" }
+        longestWaitMs:
+          type: number
+          format: double
+          description: The slowest request during the migration. 0 until the report is there, or if the migration met no request.
         createdAt: { type: string, format: date-time }
         startedAt: { type: string, format: date-time }
         finishedAt: { type: string, format: date-time }
@@ -224,6 +248,19 @@ components:
             schemaSql: { type: string }
             migrationSql: { type: string }
             settings: { $ref: "#/components/schemas/RehearsalSettings" }
+    RehearsalStats:
+      type: object
+      required: [total, dangerous, longestWaitMs, longestWaitName, medianMs, perDay]
+      properties:
+        total: { type: integer }
+        dangerous: { type: integer }
+        longestWaitMs: { type: number, format: double }
+        longestWaitName: { type: string, description: The rehearsal with the longest wait }
+        medianMs: { type: number, format: double, description: From the start of a rehearsal to its report }
+        perDay:
+          type: array
+          description: The rehearsals of each day. The last one is today.
+          items: { type: integer }
     RehearsalStage:
       type: string
       enum: [sandbox, data, baseline, migration, recovery]

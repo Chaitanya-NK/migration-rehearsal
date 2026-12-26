@@ -248,11 +248,14 @@ type Problem struct {
 
 // Rehearsal defines model for Rehearsal.
 type Rehearsal struct {
-	CreatedAt    time.Time          `json:"createdAt"`
-	FinishedAt   *time.Time         `json:"finishedAt,omitempty"`
-	Id           openapi_types.UUID `json:"id"`
-	MigrationSql string             `json:"migrationSql"`
-	Name         string             `json:"name"`
+	CreatedAt  time.Time          `json:"createdAt"`
+	FinishedAt *time.Time         `json:"finishedAt,omitempty"`
+	Id         openapi_types.UUID `json:"id"`
+
+	// LongestWaitMs The slowest request during the migration. 0 until the report is there, or if the migration met no request.
+	LongestWaitMs float64 `json:"longestWaitMs"`
+	MigrationSql  string  `json:"migrationSql"`
+	Name          string  `json:"name"`
 
 	// Problem Why there is no report. Only if the status is failed.
 	Problem   *string `json:"problem,omitempty"`
@@ -309,6 +312,22 @@ type RehearsalSettings struct {
 // RehearsalStage defines model for RehearsalStage.
 type RehearsalStage string
 
+// RehearsalStats defines model for RehearsalStats.
+type RehearsalStats struct {
+	Dangerous     int     `json:"dangerous"`
+	LongestWaitMs float64 `json:"longestWaitMs"`
+
+	// LongestWaitName The rehearsal with the longest wait
+	LongestWaitName string `json:"longestWaitName"`
+
+	// MedianMs From the start of a rehearsal to its report
+	MedianMs float64 `json:"medianMs"`
+
+	// PerDay The rehearsals of each day. The last one is today.
+	PerDay []int `json:"perDay"`
+	Total  int   `json:"total"`
+}
+
 // RehearsalStatus defines model for RehearsalStatus.
 type RehearsalStatus string
 
@@ -317,10 +336,13 @@ type RehearsalSummary struct {
 	CreatedAt  time.Time          `json:"createdAt"`
 	FinishedAt *time.Time         `json:"finishedAt,omitempty"`
 	Id         openapi_types.UUID `json:"id"`
-	Name       string             `json:"name"`
-	StartedAt  *time.Time         `json:"startedAt,omitempty"`
-	Status     RehearsalStatus    `json:"status"`
-	Verdict    *Verdict           `json:"verdict,omitempty"`
+
+	// LongestWaitMs The slowest request during the migration. 0 until the report is there, or if the migration met no request.
+	LongestWaitMs float64         `json:"longestWaitMs"`
+	Name          string          `json:"name"`
+	StartedAt     *time.Time      `json:"startedAt,omitempty"`
+	Status        RehearsalStatus `json:"status"`
+	Verdict       *Verdict        `json:"verdict,omitempty"`
 }
 
 // Report defines model for Report.
@@ -427,6 +449,10 @@ type ListRehearsalsParams struct {
 
 	// Limit How many to return, at most 100
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Search A part of the name, in upper or lower case
+	Search  *string  `form:"search,omitempty" json:"search,omitempty"`
+	Verdict *Verdict `form:"verdict,omitempty" json:"verdict,omitempty"`
 }
 
 // WatchRehearsalParams defines parameters for WatchRehearsal.
@@ -512,6 +538,11 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 // The interface specification for the client above.
 type ClientInterface interface {
 
+	// GetRehearsalStats Sum up the last 30 days
+	//
+	// Corresponds with GET /api/v1/rehearsal-stats (the `GetRehearsalStats` operationId).
+	GetRehearsalStats(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListRehearsals List rehearsals, newest first
 	//
 	// Corresponds with GET /api/v1/rehearsals (the `ListRehearsals` operationId).
@@ -560,6 +591,21 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /api/v1/system (the `GetSystemStatus` operationId).
 	GetSystemStatus(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
+
+// GetRehearsalStats Sum up the last 30 days
+//
+// Corresponds with GET /api/v1/rehearsal-stats (the `GetRehearsalStats` operationId).
+func (c *Client) GetRehearsalStats(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetRehearsalStatsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 // ListRehearsals List rehearsals, newest first
@@ -691,6 +737,33 @@ func (c *Client) GetSystemStatus(ctx context.Context, reqEditors ...RequestEdito
 	return c.Client.Do(req)
 }
 
+// NewGetRehearsalStatsRequest constructs an http.Request for the GetRehearsalStats method
+func NewGetRehearsalStatsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/rehearsal-stats"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListRehearsalsRequest constructs an http.Request for the ListRehearsals method
 func NewListRehearsalsRequest(server string, params *ListRehearsalsParams) (*http.Request, error) {
 	var err error
@@ -734,6 +807,30 @@ func NewListRehearsalsRequest(server string, params *ListRehearsalsParams) (*htt
 		if params.Limit != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Search != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "search", *params.Search, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Verdict != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "verdict", *params.Verdict, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -1019,6 +1116,13 @@ func WithBaseURL(baseURL string) ClientOption {
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
 
+	// GetRehearsalStatsWithResponse Sum up the last 30 days
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/rehearsal-stats (the `GetRehearsalStats` operationId).
+	GetRehearsalStatsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetRehearsalStatsResponse, error)
+
 	// ListRehearsalsWithResponse List rehearsals, newest first
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -1079,6 +1183,54 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /api/v1/system (the `GetSystemStatus` operationId).
 	GetSystemStatusWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetSystemStatusResponse, error)
+}
+
+type GetRehearsalStatsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RehearsalStats
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetRehearsalStatsResponse) GetJSON200() *RehearsalStats {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetRehearsalStatsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetRehearsalStatsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetRehearsalStatsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetRehearsalStatsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetRehearsalStatsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
 }
 
 type ListRehearsalsResponse struct {
@@ -1410,6 +1562,19 @@ func (r GetSystemStatusResponse) ContentType() string {
 	return ""
 }
 
+// GetRehearsalStatsWithResponse Sum up the last 30 days
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/rehearsal-stats (the `GetRehearsalStats` operationId).
+func (c *ClientWithResponses) GetRehearsalStatsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetRehearsalStatsResponse, error) {
+	rsp, err := c.GetRehearsalStats(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetRehearsalStatsResponse(rsp)
+}
+
 // ListRehearsalsWithResponse List rehearsals, newest first
 //
 // Returns a wrapper object for the known response body format(s).
@@ -1517,6 +1682,39 @@ func (c *ClientWithResponses) GetSystemStatusWithResponse(ctx context.Context, r
 		return nil, err
 	}
 	return ParseGetSystemStatusResponse(rsp)
+}
+
+// ParseGetRehearsalStatsResponse parses an HTTP response from a GetRehearsalStatsWithResponse call
+func ParseGetRehearsalStatsResponse(rsp *http.Response) (*GetRehearsalStatsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetRehearsalStatsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RehearsalStats
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
 }
 
 // ParseListRehearsalsResponse parses an HTTP response from a ListRehearsalsWithResponse call

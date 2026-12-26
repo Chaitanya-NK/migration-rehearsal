@@ -12,6 +12,41 @@ import (
 	"github.com/google/uuid"
 )
 
+const countPerDay = `-- name: CountPerDay :many
+SELECT count(r.id)::int AS rehearsals
+FROM generate_series(0, $1::int - 1) AS day
+LEFT JOIN rehearsals r ON r.created_at >= $2::timestamptz + day * interval '1 day'
+    AND r.created_at < $2::timestamptz + (day + 1) * interval '1 day'
+GROUP BY day
+ORDER BY day
+`
+
+type CountPerDayParams struct {
+	Days  int32
+	Since time.Time
+}
+
+// One row for each day, also for the days without any. The last one is today.
+func (q *Queries) CountPerDay(ctx context.Context, arg CountPerDayParams) ([]int32, error) {
+	rows, err := q.db.Query(ctx, countPerDay, arg.Days, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int32
+	for rows.Next() {
+		var rehearsals int32
+		if err := rows.Scan(&rehearsals); err != nil {
+			return nil, err
+		}
+		items = append(items, rehearsals)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createRehearsal = `-- name: CreateRehearsal :exec
 WITH created AS (
     INSERT INTO rehearsals (
@@ -53,7 +88,7 @@ func (q *Queries) CreateRehearsal(ctx context.Context, arg CreateRehearsalParams
 }
 
 const getRehearsal = `-- name: GetRehearsal :one
-SELECT id, name, status, schema_sql, migration_sql, postgres_version, table_rows, traffic_rate, one_transaction, created_at, started_at, finished_at, verdict, problem FROM rehearsals WHERE id = $1
+SELECT id, name, status, schema_sql, migration_sql, postgres_version, table_rows, traffic_rate, one_transaction, created_at, started_at, finished_at, verdict, problem, longest_wait_ms FROM rehearsals WHERE id = $1
 `
 
 func (q *Queries) GetRehearsal(ctx context.Context, id uuid.UUID) (Rehearsal, error) {
@@ -74,6 +109,7 @@ func (q *Queries) GetRehearsal(ctx context.Context, id uuid.UUID) (Rehearsal, er
 		&i.FinishedAt,
 		&i.Verdict,
 		&i.Problem,
+		&i.LongestWaitMs,
 	)
 	return i, err
 }
@@ -89,31 +125,73 @@ func (q *Queries) GetReport(ctx context.Context, rehearsalID uuid.UUID) ([]byte,
 	return report, err
 }
 
+const getStats = `-- name: GetStats :one
+SELECT count(*) AS total,
+       count(*) FILTER (WHERE verdict = 'dangerous') AS dangerous,
+       coalesce(max(longest_wait_ms), 0)::float8 AS longest_wait_ms,
+       coalesce((array_agg(name ORDER BY longest_wait_ms DESC))[1], '')::text AS longest_wait_name,
+       coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM finished_at - started_at))
+           FILTER (WHERE status = 'finished'), 0)::float8 AS median_seconds
+FROM rehearsals
+WHERE created_at >= $1
+`
+
+type GetStatsRow struct {
+	Total           int64
+	Dangerous       int64
+	LongestWaitMs   float64
+	LongestWaitName string
+	MedianSeconds   float64
+}
+
+func (q *Queries) GetStats(ctx context.Context, since time.Time) (GetStatsRow, error) {
+	row := q.db.QueryRow(ctx, getStats, since)
+	var i GetStatsRow
+	err := row.Scan(
+		&i.Total,
+		&i.Dangerous,
+		&i.LongestWaitMs,
+		&i.LongestWaitName,
+		&i.MedianSeconds,
+	)
+	return i, err
+}
+
 const listRehearsals = `-- name: ListRehearsals :many
-SELECT id, name, status, verdict, created_at, started_at, finished_at
+SELECT id, name, status, verdict, longest_wait_ms, created_at, started_at, finished_at
 FROM rehearsals
 WHERE id < $1
+  AND ($2::text = '' OR verdict = $2::text)
+  AND strpos(lower(name), lower($3::text)) > 0 -- true for an empty search
 ORDER BY id DESC
-LIMIT $2
+LIMIT $4
 `
 
 type ListRehearsalsParams struct {
 	Before   uuid.UUID
+	Verdict  string
+	Search   string
 	PageSize int32
 }
 
 type ListRehearsalsRow struct {
-	ID         uuid.UUID
-	Name       string
-	Status     string
-	Verdict    string
-	CreatedAt  time.Time
-	StartedAt  *time.Time
-	FinishedAt *time.Time
+	ID            uuid.UUID
+	Name          string
+	Status        string
+	Verdict       string
+	LongestWaitMs float64
+	CreatedAt     time.Time
+	StartedAt     *time.Time
+	FinishedAt    *time.Time
 }
 
 func (q *Queries) ListRehearsals(ctx context.Context, arg ListRehearsalsParams) ([]ListRehearsalsRow, error) {
-	rows, err := q.db.Query(ctx, listRehearsals, arg.Before, arg.PageSize)
+	rows, err := q.db.Query(ctx, listRehearsals,
+		arg.Before,
+		arg.Verdict,
+		arg.Search,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -126,6 +204,7 @@ func (q *Queries) ListRehearsals(ctx context.Context, arg ListRehearsalsParams) 
 			&i.Name,
 			&i.Status,
 			&i.Verdict,
+			&i.LongestWaitMs,
 			&i.CreatedAt,
 			&i.StartedAt,
 			&i.FinishedAt,

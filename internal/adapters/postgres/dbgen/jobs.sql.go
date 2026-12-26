@@ -48,7 +48,7 @@ WITH next AS (
 UPDATE rehearsals r
 SET status = 'running', started_at = now()
 FROM claimed WHERE r.id = claimed.rehearsal_id
-RETURNING r.id, r.name, r.status, r.schema_sql, r.migration_sql, r.postgres_version, r.table_rows, r.traffic_rate, r.one_transaction, r.created_at, r.started_at, r.finished_at, r.verdict, r.problem, claimed.attempts
+RETURNING r.id, r.name, r.status, r.schema_sql, r.migration_sql, r.postgres_version, r.table_rows, r.traffic_rate, r.one_transaction, r.created_at, r.started_at, r.finished_at, r.verdict, r.problem, r.longest_wait_ms, claimed.attempts
 `
 
 type ClaimJobParams struct {
@@ -81,6 +81,7 @@ func (q *Queries) ClaimJob(ctx context.Context, arg ClaimJobParams) (ClaimJobRow
 		&i.Rehearsal.FinishedAt,
 		&i.Rehearsal.Verdict,
 		&i.Rehearsal.Problem,
+		&i.Rehearsal.LongestWaitMs,
 		&i.Attempts,
 	)
 	return i, err
@@ -151,15 +152,17 @@ WITH done AS (
 ), saved AS (
     INSERT INTO rehearsal_reports (rehearsal_id, report) SELECT done.rehearsal_id, $4 FROM done
 )
-UPDATE rehearsals r SET status = 'finished', finished_at = now(), verdict = $5 FROM done WHERE r.id = done.rehearsal_id
+UPDATE rehearsals r SET status = 'finished', finished_at = now(), verdict = $5, longest_wait_ms = $6
+FROM done WHERE r.id = done.rehearsal_id
 `
 
 type FinishJobParams struct {
-	ID       uuid.UUID
-	WorkerID string
-	Attempt  int32
-	Report   []byte
-	Verdict  string
+	ID            uuid.UUID
+	WorkerID      string
+	Attempt       int32
+	Report        []byte
+	Verdict       string
+	LongestWaitMs float64
 }
 
 func (q *Queries) FinishJob(ctx context.Context, arg FinishJobParams) (int64, error) {
@@ -169,6 +172,7 @@ func (q *Queries) FinishJob(ctx context.Context, arg FinishJobParams) (int64, er
 		arg.Attempt,
 		arg.Report,
 		arg.Verdict,
+		arg.LongestWaitMs,
 	)
 	if err != nil {
 		return 0, err

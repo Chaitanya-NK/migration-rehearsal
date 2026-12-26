@@ -55,17 +55,19 @@ func (s Rehearsals) Get(ctx context.Context, id string) (*rehearsal.Rehearsal, e
 	return &r, nil
 }
 
-// List returns the newest rehearsals that are older than before, without their SQL.
-func (s Rehearsals) List(ctx context.Context, before string, limit int) ([]rehearsal.Rehearsal, error) {
+// List returns the newest rehearsals that match, without their SQL.
+func (s Rehearsals) List(ctx context.Context, filter rehearsal.Filter, limit int) ([]rehearsal.Rehearsal, error) {
 	key := uuid.Max
-	if before != "" {
+	if filter.Before != "" {
 		var err error
-		if key, err = uuid.Parse(before); err != nil {
+		if key, err = uuid.Parse(filter.Before); err != nil {
 			return nil, fmt.Errorf("read rehearsal ID: %w", err)
 		}
 	}
-	page := dbgen.ListRehearsalsParams{Before: key, PageSize: int32(limit)} //nolint:gosec // the use case keeps it small
-	rows, err := s.q.ListRehearsals(ctx, page)
+	rows, err := s.q.ListRehearsals(ctx, dbgen.ListRehearsalsParams{
+		Before: key, Verdict: string(filter.Verdict), Search: filter.Search,
+		PageSize: int32(limit), //nolint:gosec // the use case keeps it small
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list rehearsals: %w", err)
 	}
@@ -73,9 +75,29 @@ func (s Rehearsals) List(ctx context.Context, before string, limit int) ([]rehea
 	for _, row := range rows {
 		out = append(out, rehearsal.Rehearsal{
 			ID: row.ID.String(), Status: rehearsal.Status(row.Status), Verdict: rehearsal.Verdict(row.Verdict),
-			CreatedAt: row.CreatedAt.UTC(), StartedAt: utc(row.StartedAt), FinishedAt: utc(row.FinishedAt),
+			LongestWaitMs: row.LongestWaitMs, CreatedAt: row.CreatedAt.UTC(), StartedAt: utc(row.StartedAt), FinishedAt: utc(row.FinishedAt),
 			Spec: rehearsal.Spec{Name: row.Name},
 		})
+	}
+	return out, nil
+}
+
+// Stats sums up a number of days.
+func (s Rehearsals) Stats(ctx context.Context, since time.Time, days int) (rehearsal.Stats, error) {
+	row, err := s.q.GetStats(ctx, since)
+	if err != nil {
+		return rehearsal.Stats{}, fmt.Errorf("read stats: %w", err)
+	}
+	perDay, err := s.q.CountPerDay(ctx, dbgen.CountPerDayParams{Since: since, Days: int32(days)}) //nolint:gosec // a small constant
+	if err != nil {
+		return rehearsal.Stats{}, fmt.Errorf("count rehearsals per day: %w", err)
+	}
+	out := rehearsal.Stats{
+		Total: int(row.Total), Dangerous: int(row.Dangerous), LongestWaitMs: row.LongestWaitMs, LongestWaitName: row.LongestWaitName,
+		MedianTime: time.Duration(row.MedianSeconds * float64(time.Second)), PerDay: make([]int, 0, len(perDay)),
+	}
+	for _, n := range perDay {
+		out.PerDay = append(out.PerDay, int(n))
 	}
 	return out, nil
 }
@@ -155,7 +177,7 @@ func (s Rehearsals) Events(ctx context.Context, id string, after int64) ([]rehea
 func toRehearsal(row dbgen.Rehearsal) rehearsal.Rehearsal {
 	return rehearsal.Rehearsal{
 		ID: row.ID.String(), Status: rehearsal.Status(row.Status), Verdict: rehearsal.Verdict(row.Verdict), Problem: row.Problem,
-		CreatedAt: row.CreatedAt.UTC(), StartedAt: utc(row.StartedAt), FinishedAt: utc(row.FinishedAt),
+		LongestWaitMs: row.LongestWaitMs, CreatedAt: row.CreatedAt.UTC(), StartedAt: utc(row.StartedAt), FinishedAt: utc(row.FinishedAt),
 		Spec: rehearsal.Spec{
 			Name: row.Name, SchemaSQL: row.SchemaSql, MigrationSQL: row.MigrationSql,
 			Settings: rehearsal.Settings{

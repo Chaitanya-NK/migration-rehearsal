@@ -35,10 +35,10 @@ func (f *fakeRehearsals) Get(_ context.Context, id string) (*rehearsal.Rehearsal
 	return nil, nil //nolint:nilnil // documented on the port
 }
 
-func (f *fakeRehearsals) List(_ context.Context, before string, limit int) ([]rehearsal.Rehearsal, error) {
+func (f *fakeRehearsals) List(_ context.Context, filter rehearsal.Filter, limit int) ([]rehearsal.Rehearsal, error) {
 	var out []rehearsal.Rehearsal
 	for _, r := range slices.Backward(f.saved) {
-		if (before == "" || r.ID < before) && len(out) < limit {
+		if (filter.Before == "" || r.ID < filter.Before) && len(out) < limit {
 			out = append(out, r)
 		}
 	}
@@ -53,6 +53,10 @@ func (f *fakeRehearsals) Cancel(_ context.Context, id string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+func (f *fakeRehearsals) Stats(_ context.Context, since time.Time, days int) (rehearsal.Stats, error) {
+	return rehearsal.Stats{LongestWaitName: since.Format(time.DateOnly), Total: days}, nil
 }
 
 func (f *fakeRehearsals) Status(_ context.Context, id string) (rehearsal.Status, error) {
@@ -133,7 +137,7 @@ func TestListRehearsalsInPages(t *testing.T) {
 	}
 	var pages []string
 	for before := ""; ; {
-		page, err := uc.List(t.Context(), before, 2)
+		page, err := uc.List(t.Context(), rehearsal.Filter{Before: before}, 2)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -150,7 +154,7 @@ func TestListRehearsalsInPages(t *testing.T) {
 		t.Errorf("pages = %q", got)
 	}
 	// Exactly one full page has no next page.
-	if page, err := uc.List(t.Context(), "", 5); err != nil || page.Next != "" || len(page.Items) != 5 {
+	if page, err := uc.List(t.Context(), rehearsal.Filter{}, 5); err != nil || page.Next != "" || len(page.Items) != 5 {
 		t.Errorf("List(5) = %d items, next %q, %v", len(page.Items), page.Next, err)
 	}
 }
@@ -211,4 +215,12 @@ func TestWatchRehearsal(t *testing.T) {
 			t.Errorf("Watch() = %v, want it to end with the context", err)
 		}
 	})
+}
+
+func TestStatsCoverThirtyDaysWithToday(t *testing.T) {
+	uc, _ := newRehearsals()
+	// Today is 25 December, so the first of 30 days is 26 November.
+	if got, err := uc.Stats(t.Context()); err != nil || got.LongestWaitName != "2026-11-26" || got.Total != 30 {
+		t.Errorf("Stats() = %+v, %v", got, err)
+	}
 }

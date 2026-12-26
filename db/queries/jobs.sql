@@ -48,7 +48,8 @@ WITH done AS (
 ), saved AS (
     INSERT INTO rehearsal_reports (rehearsal_id, report) SELECT done.rehearsal_id, sqlc.arg(report) FROM done
 )
-UPDATE rehearsals r SET status = 'finished', finished_at = now(), verdict = sqlc.arg(verdict) FROM done WHERE r.id = done.rehearsal_id;
+UPDATE rehearsals r SET status = 'finished', finished_at = now(), verdict = sqlc.arg(verdict), longest_wait_ms = sqlc.arg(longest_wait_ms)
+FROM done WHERE r.id = done.rehearsal_id;
 
 -- name: FailJob :execrows
 WITH done AS (

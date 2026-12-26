@@ -33,9 +33,10 @@ type RehearsalStore interface {
 	Create(ctx context.Context, r rehearsal.Rehearsal) error
 	// Get returns nil when there is no such rehearsal.
 	Get(ctx context.Context, id string) (*rehearsal.Rehearsal, error)
-	// List returns the newest first, and only those older than before. An empty
-	// before means all of them. It leaves out the SQL, which can be large.
-	List(ctx context.Context, before string, limit int) ([]rehearsal.Rehearsal, error)
+	// List returns the newest first. It leaves out the SQL, which can be large.
+	List(ctx context.Context, filter rehearsal.Filter, limit int) ([]rehearsal.Rehearsal, error)
+	// Stats covers this many days, and the first of them begins at since.
+	Stats(ctx context.Context, since time.Time, days int) (rehearsal.Stats, error)
 	// Cancel reports whether there was still something to cancel.
 	Cancel(ctx context.Context, id string) (bool, error)
 	// Report returns nil when there is no report.

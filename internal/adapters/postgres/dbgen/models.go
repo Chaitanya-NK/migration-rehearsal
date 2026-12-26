@@ -28,6 +28,8 @@ type Rehearsal struct {
 	Verdict         string
 	// Why there is no report, in words for the user.
 	Problem string
+	// The slowest request during the migration, copied from the report so that lists are quick.
+	LongestWaitMs float64
 }
 
 // What happened during the latest attempt at a rehearsal, in order.

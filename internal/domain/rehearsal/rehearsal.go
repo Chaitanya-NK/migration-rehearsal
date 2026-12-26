@@ -46,13 +46,33 @@ type Spec struct {
 // Rehearsal is one request, and what became of it.
 type Rehearsal struct {
 	Spec
-	ID         string
-	Status     Status
-	Verdict    Verdict // empty until there is a report
-	Problem    string  // why there is no report, if it failed
-	CreatedAt  time.Time
-	StartedAt  *time.Time
-	FinishedAt *time.Time
+	ID      string
+	Status  Status
+	Verdict Verdict // empty until there is a report
+	Problem string  // why there is no report, if it failed
+	// LongestWaitMs is from the report. It is 0 if the migration was too quick to
+	// meet any request.
+	LongestWaitMs float64
+	CreatedAt     time.Time
+	StartedAt     *time.Time
+	FinishedAt    *time.Time
+}
+
+// Filter chooses rehearsals from a list. An empty field allows everything.
+type Filter struct {
+	Search  string // part of the name
+	Verdict Verdict
+	Before  string // the ID of a rehearsal; only older ones match
+}
+
+// Stats sum up the last days.
+type Stats struct {
+	Total           int
+	Dangerous       int
+	LongestWaitMs   float64
+	LongestWaitName string        // the rehearsal with the longest wait
+	MedianTime      time.Duration // from start to report
+	PerDay          []int         // the last one is today
 }
 
 const (
