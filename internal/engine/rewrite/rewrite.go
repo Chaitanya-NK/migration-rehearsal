@@ -35,7 +35,7 @@ func Safer(file string, steps []runner.Step, facts Facts) (Plan, error) {
 	if err != nil {
 		return Plan{}, fmt.Errorf("read the migration: %w", err)
 	}
-	r := &rewriter{facts: facts, created: map[string]bool{}}
+	r := &rewriter{facts: facts, created: map[string]bool{}, touched: map[string]bool{}}
 	pieces := make([][]piece, len(statements))
 	did := workOf(steps)
 	for i, s := range statements {
@@ -106,6 +106,7 @@ type rewriter struct {
 	current
 	facts   Facts
 	created map[string]bool // tables that this migration creates; nobody uses them yet
+	touched map[string]bool // tables that it has changed, so the facts may be out of date
 	changes []Note
 	advice  []Note
 	undo    bool
@@ -138,6 +139,7 @@ func (r *rewriter) statement(node *pg.Node) []piece {
 	case *pg.Node_CreateTableAsStmt:
 		r.created[label(s.CreateTableAsStmt.Into.Rel)] = true
 	case *pg.Node_IndexStmt:
+		r.touched[label(s.IndexStmt.Relation)] = true
 		return r.index(s.IndexStmt)
 	case *pg.Node_DropStmt:
 		return r.drop(node, s.DropStmt)
@@ -150,10 +152,12 @@ func (r *rewriter) statement(node *pg.Node) []piece {
 		return sameBriefly
 	case *pg.Node_RenameStmt:
 		if s.RenameStmt.Relation != nil && !r.created[label(s.RenameStmt.Relation)] {
+			r.touched[label(s.RenameStmt.Relation)] = true
 			r.rename(s.RenameStmt)
 		}
 		return sameBriefly
 	case *pg.Node_CreateTrigStmt:
+		r.touched[label(s.CreateTrigStmt.Relation)] = true
 		return sameBriefly
 	case *pg.Node_UpdateStmt:
 		return r.update(s.UpdateStmt)

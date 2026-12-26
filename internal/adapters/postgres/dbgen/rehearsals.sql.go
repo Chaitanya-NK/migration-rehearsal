@@ -51,8 +51,8 @@ const createRehearsal = `-- name: CreateRehearsal :exec
 WITH created AS (
     INSERT INTO rehearsals (
         id, name, status, schema_sql, migration_sql, postgres_version, table_rows, traffic_rate, one_transaction, created_at,
-        safer, safer_of
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        safer, safer_of, two_sizes
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
     RETURNING id
 )
 INSERT INTO rehearsal_jobs (rehearsal_id) SELECT id FROM created
@@ -71,6 +71,7 @@ type CreateRehearsalParams struct {
 	CreatedAt       time.Time
 	Safer           bool
 	SaferOf         *uuid.UUID
+	TwoSizes        bool
 }
 
 // One statement saves the rehearsal and its job, so there is never one without the other.
@@ -88,12 +89,13 @@ func (q *Queries) CreateRehearsal(ctx context.Context, arg CreateRehearsalParams
 		arg.CreatedAt,
 		arg.Safer,
 		arg.SaferOf,
+		arg.TwoSizes,
 	)
 	return err
 }
 
 const getRehearsal = `-- name: GetRehearsal :one
-SELECT r.id, r.name, r.status, r.schema_sql, r.migration_sql, r.postgres_version, r.table_rows, r.traffic_rate, r.one_transaction, r.created_at, r.started_at, r.finished_at, r.verdict, r.problem, r.longest_wait_ms, r.safer, r.safer_of, coalesce(
+SELECT r.id, r.name, r.status, r.schema_sql, r.migration_sql, r.postgres_version, r.table_rows, r.traffic_rate, r.one_transaction, r.created_at, r.started_at, r.finished_at, r.verdict, r.problem, r.longest_wait_ms, r.safer, r.safer_of, r.two_sizes, coalesce(
     (SELECT s.id FROM rehearsals s WHERE s.safer_of = r.id ORDER BY s.id DESC LIMIT 1),
     '00000000-0000-0000-0000-000000000000'
 )::uuid AS safer_id
@@ -127,6 +129,7 @@ func (q *Queries) GetRehearsal(ctx context.Context, id uuid.UUID) (GetRehearsalR
 		&i.Rehearsal.LongestWaitMs,
 		&i.Rehearsal.Safer,
 		&i.Rehearsal.SaferOf,
+		&i.Rehearsal.TwoSizes,
 		&i.SaferID,
 	)
 	return i, err

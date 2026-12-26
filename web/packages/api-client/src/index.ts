@@ -4,6 +4,8 @@ import type { components, paths } from "./schema.gen";
 export type SystemStatus = components["schemas"]["SystemStatus"];
 export type SystemComponent = components["schemas"]["SystemComponent"];
 export type ComponentState = components["schemas"]["ComponentState"];
+export type Growth = components["schemas"]["Growth"];
+export type Hint = components["schemas"]["Hint"];
 export type NewRehearsal = components["schemas"]["NewRehearsal"];
 export type Rehearsal = components["schemas"]["Rehearsal"];
 export type RehearsalEvent = components["schemas"]["RehearsalEvent"];
@@ -78,6 +80,10 @@ export function createApiClient(options: ClientOptions = {}) {
   return {
     systemStatus: async (signal?: AbortSignal) =>
       unwrap<SystemStatus>(await http.GET("/api/v1/system", { signal })),
+    hints: async (migrationSql: string, oneTransaction: boolean, signal?: AbortSignal) =>
+      unwrap<{ hints: Hint[] }>(
+        await http.POST("/api/v1/hints", { body: { migrationSql, oneTransaction }, signal }),
+      ).hints,
     listRehearsals: async (query: RehearsalQuery, signal?: AbortSignal) =>
       unwrap<RehearsalPage>(await http.GET("/api/v1/rehearsals", { params: { query }, signal })),
     rehearsalStats: async (signal?: AbortSignal) =>

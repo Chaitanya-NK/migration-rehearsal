@@ -17,4 +17,5 @@ Most dangerous migrations have a well-known safer form, such as `CREATE INDEX CO
 
 - An integration test runs both versions and compares every column, constraint, index and row that they leave behind.
 - The safer version is not one transaction. If it stops halfway, the earlier statements stay.
-- A change of a column's type is only advice for now.
+- A change of a column's type becomes a new column, a trigger and a swap. We do this only if nothing but checks and plain indexes uses the column. Otherwise, we give advice.
+- The same parser gives hints while somebody writes a migration. They need no database, so they only say what may happen.

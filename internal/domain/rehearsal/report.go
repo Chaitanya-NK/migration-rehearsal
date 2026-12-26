@@ -20,6 +20,18 @@ type Report struct {
 	Tables     []TableReport     `json:"tables"`
 	// Safer is missing if the migration is safe or does not work.
 	Safer *Safer `json:"safer,omitempty"`
+	// Growth is missing if there was only one size.
+	Growth *Growth `json:"growth,omitempty"`
+}
+
+// Growth says how the times grow with the table.
+type Growth struct {
+	SmallerRows           int64   `json:"smallerRows"` // the size of the other run
+	Rows                  int64   `json:"rows"`        // the size that this report is about
+	BlockedMs             float64 `json:"blockedMs"`   // the longest time in which others could not write
+	MigrationMs           float64 `json:"migrationMs"`
+	BlockedMsPerMillion   float64 `json:"blockedMsPerMillion"` // for a million more rows; 0 if it stays the same
+	MigrationMsPerMillion float64 `json:"migrationMsPerMillion"`
 }
 
 // Safer is what we suggest to do instead.

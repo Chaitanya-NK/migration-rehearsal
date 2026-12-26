@@ -22,6 +22,17 @@ type Rehearsals struct {
 	NewID func() string
 	// CheckSQL finds mistakes that need no database, such as a string that never ends.
 	CheckSQL func(sql string) error
+	// FindHints says what a migration may do. It needs no database either.
+	FindHints func(sql string, oneTransaction bool) []rehearsal.Hint
+}
+
+// Hints helps somebody who is still writing. A migration that is too long gets
+// none, because Create explains that.
+func (s Rehearsals) Hints(migration string, oneTransaction bool) []rehearsal.Hint {
+	if rehearsal.TooLong(migration) {
+		return nil
+	}
+	return s.FindHints(migration, oneTransaction)
 }
 
 // Create saves a new rehearsal, which then waits for a worker.

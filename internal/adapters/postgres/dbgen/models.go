@@ -34,6 +34,8 @@ type Rehearsal struct {
 	Safer bool
 	// The original, if this is a safer version that we wrote ourselves.
 	SaferOf *uuid.UUID
+	// Whether to run the migration with fewer rows too, to see how the times grow.
+	TwoSizes bool
 }
 
 // What happened during the latest attempt at a rehearsal, in order.

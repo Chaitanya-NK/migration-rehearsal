@@ -25,6 +25,11 @@ FROM pg_constraint WHERE connamespace = 'public'::regnamespace
 UNION ALL
 SELECT format('index %s, valid %s', pg_get_indexdef(indexrelid), indisvalid)
 FROM pg_index WHERE indrelid::regclass::text NOT LIKE 'pg\_%'
+UNION ALL
+SELECT format('comment on %s, column %s: %s', objoid::regclass, (SELECT attname FROM pg_attribute WHERE attrelid = objoid AND attnum = objsubid), description)
+FROM pg_description WHERE classoid = 'pg_class'::regclass AND objoid >= 16384
+UNION ALL
+SELECT format('trigger %s, function %s', (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal), (SELECT count(*) FROM pg_proc WHERE oid >= 16384))
 ORDER BY 1`
 
 func state(t *testing.T, conn *pgx.Conn, rowsQuery string) string {
@@ -83,13 +88,25 @@ func TestSaferVersionDoesTheSame(t *testing.T) {
 		"own transaction": {
 			"BEGIN;\nSET LOCAL lock_timeout = '3s';\nCREATE INDEX a ON orders (total);\nALTER TABLE customers ALTER COLUMN referred_by SET DEFAULT 1;\nCOMMIT;", "SELECT 1",
 		},
+		"type of a column with a check": {"ALTER TABLE products ALTER COLUMN stock TYPE bigint", "SELECT sum(stock) FROM products"},
+		"type with a formula":           {"ALTER TABLE products ALTER COLUMN price TYPE integer USING round(price * 100)", "SELECT sum(price) FROM products"},
+		"type of a column with indexes": {
+			"ALTER TABLE customers ALTER COLUMN full_name TYPE varchar(300), ALTER COLUMN created_at TYPE timestamp USING created_at AT TIME ZONE 'UTC'",
+			"SELECT count(DISTINCT full_name) || ' ' || max(created_at) FROM customers",
+		},
 		"added twice": { // nothing is NULL, so an increase shows a row that was changed twice
 			"UPDATE products SET stock = stock / 2 + 1", "SELECT sum(stock) FROM products",
 		},
 	}
+	// These columns need something to lose first.
+	const setup = `
+CREATE INDEX customers_name_idx ON customers (lower(full_name), created_at DESC) WHERE full_name <> '';
+CREATE UNIQUE INDEX customers_created_idx ON customers (created_at, id) INCLUDE (full_name);
+COMMENT ON COLUMN customers.full_name IS 'It''s the name';`
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			before := shop(t, 5000)
+			exec(t, connect(t, before.AdminURL), setup)
 			facts, err := rewrite.ReadFacts(t.Context(), before.AdminURL)
 			if err != nil {
 				t.Fatal(err)
@@ -104,6 +121,7 @@ func TestSaferVersionDoesTheSame(t *testing.T) {
 			}
 
 			after := shop(t, 5000)
+			exec(t, connect(t, after.AdminURL), setup)
 			load, err := traffic.Start(t.Context(), after.MigratorURL, traffic.DefaultOptions())
 			if err != nil {
 				t.Fatal(err)

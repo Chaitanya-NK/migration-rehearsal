@@ -20,6 +20,7 @@ const running: Rehearsal = {
     trafficRate: 200,
     oneTransaction: false,
     safer: true,
+    twoSizes: false,
   },
 };
 

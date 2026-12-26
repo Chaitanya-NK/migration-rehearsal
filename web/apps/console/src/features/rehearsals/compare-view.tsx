@@ -18,6 +18,7 @@ import { Link } from "react-router";
 import { Card } from "@/lib/card";
 import { duration } from "@/lib/format";
 import { slowestRequest, toAnswers, toMeasures, toPrice } from "./compare";
+import { GrowthCard } from "./growth-card";
 import { Notes } from "./notes";
 import { SaferStatus } from "./safer-card";
 import { StatusBadge } from "./status-badge";
@@ -76,6 +77,14 @@ function Results({ original, safer, before, after }: ResultsProps) {
           <Measures before={before} after={after} />
         </Card>
       </div>
+      {before.growth && after.growth ? (
+        <GrowthCard
+          versions={[
+            { title: "Original", growth: before.growth },
+            { title: "Safer version", growth: after.growth },
+          ]}
+        />
+      ) : null}
       <Alert tone={after.verdict === "safe" ? "info" : "warning"} title={toPrice(before, after)}>
         {after.verdict === "safe"
           ? "Run it outside a transaction. Each statement is then saved on its own, and nobody waits for the next one."

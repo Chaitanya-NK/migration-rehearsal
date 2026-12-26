@@ -10,6 +10,8 @@ test.each([
   [59_949, "59.9 s"],
   [59_960, "1 m 0 s"],
   [190_000, "3 m 10 s"],
+  [3_600_000, "1 h 0 m"],
+  [7_529_000, "2 h 5 m"],
 ])("%d ms is %s", (ms, text) => expect(duration(ms)).toBe(text));
 
 const now = Date.parse("2026-12-26T12:00:00Z");

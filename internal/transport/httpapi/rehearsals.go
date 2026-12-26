@@ -51,6 +51,18 @@ func (s server) RehearseSafer(ctx context.Context, req oas.RehearseSaferRequestO
 	return oas.RehearseSafer200JSONResponse(toRehearsal(r)), nil
 }
 
+// GetHints implements POST /api/v1/hints.
+func (s server) GetHints(_ context.Context, req oas.GetHintsRequestObject) (oas.GetHintsResponseObject, error) {
+	oneTransaction := false
+	set(&oneTransaction, req.Body.OneTransaction)
+	hints := s.deps.Rehearsals.Hints(req.Body.MigrationSql, oneTransaction)
+	out := oas.GetHints200JSONResponse{Hints: make([]oas.Hint, 0, len(hints))}
+	for _, h := range hints {
+		out.Hints = append(out.Hints, oas.Hint{Line: h.Line, Text: h.Text, Mistake: h.Mistake})
+	}
+	return out, nil
+}
+
 // ListRehearsals implements GET /api/v1/rehearsals.
 func (s server) ListRehearsals(ctx context.Context, req oas.ListRehearsalsRequestObject) (oas.ListRehearsalsResponseObject, error) {
 	var filter rehearsal.Filter
@@ -150,6 +162,7 @@ func fromSettings(in *oas.RehearsalSettings) rehearsal.Settings {
 	set(&out.TrafficRate, in.TrafficRate)
 	set(&out.OneTransaction, in.OneTransaction)
 	set(&out.Safer, in.Safer)
+	set(&out.TwoSizes, in.TwoSizes)
 	return out
 }
 
@@ -167,7 +180,7 @@ func toRehearsal(r rehearsal.Rehearsal) oas.Rehearsal {
 		SchemaSql: r.SchemaSQL, MigrationSql: r.MigrationSQL, SaferOf: optionalID(r.SaferOf), SaferId: optionalID(r.SaferID),
 		Settings: oas.RehearsalSettings{
 			PostgresVersion: &r.Settings.PostgresVersion, Rows: &r.Settings.Rows,
-			TrafficRate: &r.Settings.TrafficRate, OneTransaction: &r.Settings.OneTransaction, Safer: &r.Settings.Safer,
+			TrafficRate: &r.Settings.TrafficRate, OneTransaction: &r.Settings.OneTransaction, Safer: &r.Settings.Safer, TwoSizes: &r.Settings.TwoSizes,
 		},
 	}
 }

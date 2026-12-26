@@ -29,6 +29,7 @@ type Settings struct {
 	TrafficRate     int   // requests per second
 	OneTransaction  bool
 	Safer           bool // rehearse a safer version too, if this one is not safe
+	TwoSizes        bool // run it with fewer rows too, to see how the times grow
 }
 
 // DefaultSettings are used for everything that the user leaves out.
@@ -74,6 +75,12 @@ func (r Rehearsal) SaferVersion(report Report, id string, now time.Time) *Rehear
 	return &Rehearsal{Spec: spec, ID: id, Status: Queued, SaferOf: r.ID, CreatedAt: now.UTC()}
 }
 
+// Hint is a remark about a migration that somebody is still writing.
+type Hint struct {
+	Note
+	Mistake bool // PostgreSQL would refuse this
+}
+
 // Filter chooses rehearsals from a list. An empty field allows everything.
 type Filter struct {
 	Search  string // part of the name
@@ -99,6 +106,9 @@ const (
 	maxTraffic   = 1000
 )
 
+// TooLong reports whether a migration is larger than we accept.
+func TooLong(migration string) bool { return len(migration) > maxMigration }
+
 // Validate reports every problem at once, in words that suit the user.
 func (s Spec) Validate() error {
 	var errs []error
@@ -112,7 +122,7 @@ func (s Spec) Validate() error {
 	check(strings.TrimSpace(s.SchemaSQL) != "", "The schema is empty.")
 	check(len(s.SchemaSQL) <= maxSchema, "The schema can have at most %d MB.", maxSchema>>20)
 	check(strings.TrimSpace(s.MigrationSQL) != "", "The migration is empty.")
-	check(len(s.MigrationSQL) <= maxMigration, "The migration can have at most %d MB.", maxMigration>>20)
+	check(!TooLong(s.MigrationSQL), "The migration can have at most %d MB.", maxMigration>>20)
 	// PostgreSQL cannot store this character.
 	check(!strings.Contains(s.Name+s.SchemaSQL+s.MigrationSQL, "\x00"), "The text contains a zero byte.")
 
