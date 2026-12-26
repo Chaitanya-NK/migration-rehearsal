@@ -13,9 +13,13 @@ import (
 )
 
 const createRehearsal = `-- name: CreateRehearsal :exec
-INSERT INTO rehearsals (
-    id, name, status, schema_sql, migration_sql, postgres_version, table_rows, traffic_rate, one_transaction, created_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+WITH created AS (
+    INSERT INTO rehearsals (
+        id, name, status, schema_sql, migration_sql, postgres_version, table_rows, traffic_rate, one_transaction, created_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    RETURNING id
+)
+INSERT INTO rehearsal_jobs (rehearsal_id) SELECT id FROM created
 `
 
 type CreateRehearsalParams struct {
@@ -31,6 +35,7 @@ type CreateRehearsalParams struct {
 	CreatedAt       time.Time
 }
 
+// One statement saves the rehearsal and its job, so there is never one without the other.
 func (q *Queries) CreateRehearsal(ctx context.Context, arg CreateRehearsalParams) error {
 	_, err := q.db.Exec(ctx, createRehearsal,
 		arg.ID,
@@ -48,7 +53,7 @@ func (q *Queries) CreateRehearsal(ctx context.Context, arg CreateRehearsalParams
 }
 
 const getRehearsal = `-- name: GetRehearsal :one
-SELECT id, name, status, schema_sql, migration_sql, postgres_version, table_rows, traffic_rate, one_transaction, created_at FROM rehearsals WHERE id = $1
+SELECT id, name, status, schema_sql, migration_sql, postgres_version, table_rows, traffic_rate, one_transaction, created_at, started_at, finished_at, verdict, problem FROM rehearsals WHERE id = $1
 `
 
 func (q *Queries) GetRehearsal(ctx context.Context, id uuid.UUID) (Rehearsal, error) {
@@ -65,12 +70,27 @@ func (q *Queries) GetRehearsal(ctx context.Context, id uuid.UUID) (Rehearsal, er
 		&i.TrafficRate,
 		&i.OneTransaction,
 		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.Verdict,
+		&i.Problem,
 	)
 	return i, err
 }
 
+const getReport = `-- name: GetReport :one
+SELECT report FROM rehearsal_reports WHERE rehearsal_id = $1
+`
+
+func (q *Queries) GetReport(ctx context.Context, rehearsalID uuid.UUID) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getReport, rehearsalID)
+	var report []byte
+	err := row.Scan(&report)
+	return report, err
+}
+
 const listRehearsals = `-- name: ListRehearsals :many
-SELECT id, name, status, created_at
+SELECT id, name, status, verdict, created_at, started_at, finished_at
 FROM rehearsals
 WHERE id < $1
 ORDER BY id DESC
@@ -83,10 +103,13 @@ type ListRehearsalsParams struct {
 }
 
 type ListRehearsalsRow struct {
-	ID        uuid.UUID
-	Name      string
-	Status    string
-	CreatedAt time.Time
+	ID         uuid.UUID
+	Name       string
+	Status     string
+	Verdict    string
+	CreatedAt  time.Time
+	StartedAt  *time.Time
+	FinishedAt *time.Time
 }
 
 func (q *Queries) ListRehearsals(ctx context.Context, arg ListRehearsalsParams) ([]ListRehearsalsRow, error) {
@@ -102,7 +125,10 @@ func (q *Queries) ListRehearsals(ctx context.Context, arg ListRehearsalsParams) 
 			&i.ID,
 			&i.Name,
 			&i.Status,
+			&i.Verdict,
 			&i.CreatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
 		); err != nil {
 			return nil, err
 		}

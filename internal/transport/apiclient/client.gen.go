@@ -58,6 +58,27 @@ func (e ComponentState) Valid() bool {
 	}
 }
 
+// Defines values for FindingLevel.
+const (
+	FindingLevelDangerous FindingLevel = "dangerous"
+	FindingLevelNote      FindingLevel = "note"
+	FindingLevelRisky     FindingLevel = "risky"
+)
+
+// Valid indicates whether the value is a known member of the FindingLevel enum.
+func (e FindingLevel) Valid() bool {
+	switch e {
+	case FindingLevelDangerous:
+		return true
+	case FindingLevelNote:
+		return true
+	case FindingLevelRisky:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RehearsalStatus.
 const (
 	Cancelled RehearsalStatus = "cancelled"
@@ -85,11 +106,75 @@ func (e RehearsalStatus) Valid() bool {
 	}
 }
 
+// Defines values for RequestReportKind.
+const (
+	Read  RequestReportKind = "read"
+	Write RequestReportKind = "write"
+)
+
+// Valid indicates whether the value is a known member of the RequestReportKind enum.
+func (e RequestReportKind) Valid() bool {
+	switch e {
+	case Read:
+		return true
+	case Write:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for Verdict.
+const (
+	VerdictDangerous Verdict = "dangerous"
+	VerdictRisky     Verdict = "risky"
+	VerdictSafe      Verdict = "safe"
+)
+
+// Valid indicates whether the value is a known member of the Verdict enum.
+func (e Verdict) Valid() bool {
+	switch e {
+	case VerdictDangerous:
+		return true
+	case VerdictRisky:
+		return true
+	case VerdictSafe:
+		return true
+	default:
+		return false
+	}
+}
+
 // ComponentName defines model for ComponentName.
 type ComponentName string
 
 // ComponentState defines model for ComponentState.
 type ComponentState string
+
+// Finding defines model for Finding.
+type Finding struct {
+	Level FindingLevel `json:"level"`
+
+	// Statement Position in statements, from 1. 0 if it is about all of them.
+	Statement int    `json:"statement"`
+	Text      string `json:"text"`
+}
+
+// FindingLevel defines model for Finding.Level.
+type FindingLevel string
+
+// LockReport defines model for LockReport.
+type LockReport struct {
+	BlocksReads  bool `json:"blocksReads"`
+	BlocksWrites bool `json:"blocksWrites"`
+
+	// HeldMs Includes the time that it queued for the lock
+	HeldMs float64 `json:"heldMs"`
+
+	// Mode Example: ACCESS EXCLUSIVE
+	Mode  string `json:"mode"`
+	Table string `json:"table"`
+}
 
 // NewRehearsal defines model for NewRehearsal.
 type NewRehearsal struct {
@@ -119,14 +204,20 @@ type Problem struct {
 // Rehearsal defines model for Rehearsal.
 type Rehearsal struct {
 	CreatedAt    time.Time          `json:"createdAt"`
+	FinishedAt   *time.Time         `json:"finishedAt,omitempty"`
 	Id           openapi_types.UUID `json:"id"`
 	MigrationSql string             `json:"migrationSql"`
 	Name         string             `json:"name"`
-	SchemaSql    string             `json:"schemaSql"`
+
+	// Problem Why there is no report. Only if the status is failed.
+	Problem   *string `json:"problem,omitempty"`
+	SchemaSql string  `json:"schemaSql"`
 
 	// Settings Anything left out gets its default value
-	Settings RehearsalSettings `json:"settings"`
-	Status   RehearsalStatus   `json:"status"`
+	Settings  RehearsalSettings `json:"settings"`
+	StartedAt *time.Time        `json:"startedAt,omitempty"`
+	Status    RehearsalStatus   `json:"status"`
+	Verdict   *Verdict          `json:"verdict,omitempty"`
 }
 
 // RehearsalPage defines model for RehearsalPage.
@@ -157,10 +248,55 @@ type RehearsalStatus string
 
 // RehearsalSummary defines model for RehearsalSummary.
 type RehearsalSummary struct {
-	CreatedAt time.Time          `json:"createdAt"`
-	Id        openapi_types.UUID `json:"id"`
-	Name      string             `json:"name"`
-	Status    RehearsalStatus    `json:"status"`
+	CreatedAt  time.Time          `json:"createdAt"`
+	FinishedAt *time.Time         `json:"finishedAt,omitempty"`
+	Id         openapi_types.UUID `json:"id"`
+	Name       string             `json:"name"`
+	StartedAt  *time.Time         `json:"startedAt,omitempty"`
+	Status     RehearsalStatus    `json:"status"`
+	Verdict    *Verdict           `json:"verdict,omitempty"`
+}
+
+// Report defines model for Report.
+type Report struct {
+	// Findings The reasons for the verdict, worst first
+	Findings   []Finding         `json:"findings"`
+	Requests   []RequestReport   `json:"requests"`
+	Statements []StatementReport `json:"statements"`
+	Tables     []TableReport     `json:"tables"`
+	Verdict    Verdict           `json:"verdict"`
+}
+
+// RequestReport defines model for RequestReport.
+type RequestReport struct {
+	Failed int               `json:"failed"`
+	Kind   RequestReportKind `json:"kind"`
+
+	// SlowestMs During the migration. 0 if it was too quick to meet any.
+	SlowestMs float64 `json:"slowestMs"`
+	Table     string  `json:"table"`
+
+	// UsualMs 99 of 100 were faster than this before the migration
+	UsualMs float64 `json:"usualMs"`
+}
+
+// RequestReportKind defines model for RequestReport.Kind.
+type RequestReportKind string
+
+// StatementReport defines model for StatementReport.
+type StatementReport struct {
+	// Line Line in the migration. 0 if we added the statement.
+	Line  int          `json:"line"`
+	Locks []LockReport `json:"locks"`
+
+	// QueuedMs The part of tookMs that it waited for a lock itself
+	QueuedMs float64 `json:"queuedMs"`
+	Sql      string  `json:"sql"`
+
+	// StartedMs Since the start of the migration
+	StartedMs float64      `json:"startedMs"`
+	TookMs    float64      `json:"tookMs"`
+	Waits     []WaitReport `json:"waits"`
 }
 
 // SystemComponent defines model for SystemComponent.
@@ -178,6 +314,23 @@ type SystemStatus struct {
 	Components []SystemComponent `json:"components"`
 	State      ComponentState    `json:"state"`
 	Version    string            `json:"version"`
+}
+
+// TableReport defines model for TableReport.
+type TableReport struct {
+	Name string `json:"name"`
+	Rows int64  `json:"rows"`
+}
+
+// Verdict defines model for Verdict.
+type Verdict string
+
+// WaitReport defines model for WaitReport.
+type WaitReport struct {
+	// For The lock that the requests wanted, or "a row"
+	For       string  `json:"for"`
+	LongestMs float64 `json:"longestMs"`
+	Table     string  `json:"table"`
 }
 
 // ListRehearsalsParams defines parameters for ListRehearsals.
@@ -290,6 +443,11 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v1/rehearsals/{id} (the `GetRehearsal` operationId).
 	GetRehearsal(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetReport Read the report of a finished rehearsal
+	//
+	// Corresponds with GET /api/v1/rehearsals/{id}/report (the `GetReport` operationId).
+	GetReport(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetSystemStatus Report whether each part of the service is working
 	//
 	// Corresponds with GET /api/v1/system (the `GetSystemStatus` operationId).
@@ -350,6 +508,21 @@ func (c *Client) CreateRehearsal(ctx context.Context, body CreateRehearsalJSONRe
 // Corresponds with GET /api/v1/rehearsals/{id} (the `GetRehearsal` operationId).
 func (c *Client) GetRehearsal(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetRehearsalRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetReport Read the report of a finished rehearsal
+//
+// Corresponds with GET /api/v1/rehearsals/{id}/report (the `GetReport` operationId).
+func (c *Client) GetReport(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetReportRequest(c.Server, id)
 	if err != nil {
 		return nil, err
 	}
@@ -515,6 +688,40 @@ func NewGetRehearsalRequest(server string, id openapi_types.UUID) (*http.Request
 	return req, nil
 }
 
+// NewGetReportRequest constructs an http.Request for the GetReport method
+func NewGetReportRequest(server string, id openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/rehearsals/" + pathParam0 + "/report"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetSystemStatusRequest constructs an http.Request for the GetSystemStatus method
 func NewGetSystemStatusRequest(server string) (*http.Request, error) {
 	var err error
@@ -613,6 +820,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /api/v1/rehearsals/{id} (the `GetRehearsal` operationId).
 	GetRehearsalWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetRehearsalResponse, error)
+
+	// GetReportWithResponse Read the report of a finished rehearsal
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/rehearsals/{id}/report (the `GetReport` operationId).
+	GetReportWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetReportResponse, error)
 
 	// GetSystemStatusWithResponse Report whether each part of the service is working
 	//
@@ -766,6 +980,54 @@ func (r GetRehearsalResponse) ContentType() string {
 	return ""
 }
 
+type GetReportResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Report
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetReportResponse) GetJSON200() *Report {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetReportResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetReportResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetReportResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetReportResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetReportResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetSystemStatusResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -866,6 +1128,19 @@ func (c *ClientWithResponses) GetRehearsalWithResponse(ctx context.Context, id o
 	return ParseGetRehearsalResponse(rsp)
 }
 
+// GetReportWithResponse Read the report of a finished rehearsal
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/rehearsals/{id}/report (the `GetReport` operationId).
+func (c *ClientWithResponses) GetReportWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetReportResponse, error) {
+	rsp, err := c.GetReport(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetReportResponse(rsp)
+}
+
 // GetSystemStatusWithResponse Report whether each part of the service is working
 //
 // Returns a wrapper object for the known response body format(s).
@@ -961,6 +1236,39 @@ func ParseGetRehearsalResponse(rsp *http.Response) (*GetRehearsalResponse, error
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest Rehearsal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetReportResponse parses an HTTP response from a GetReportWithResponse call
+func ParseGetReportResponse(rsp *http.Response) (*GetReportResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetReportResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Report
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

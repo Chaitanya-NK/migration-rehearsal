@@ -1,13 +1,16 @@
-// Command worker runs rehearsals. For now it only reports that it is alive.
+// Command worker runs the rehearsals that are waiting. It needs Docker.
 package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
 
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/docker"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/postgres"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/rehearser"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/buildinfo"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/config"
@@ -35,10 +38,22 @@ func run(ctx context.Context) error {
 	}
 	defer pool.Close()
 
+	engine, err := docker.NewEngine()
+	if err != nil {
+		return err
+	}
+
 	log.InfoContext(ctx, "worker started", "version", buildinfo.Version)
 	defer log.InfoContext(ctx, "worker stopped")
-	return app.Heartbeat{
+	heartbeat := app.Heartbeat{
 		Store: postgres.NewHeartbeats(pool), Now: time.Now, Log: log,
 		WorkerID: cfg.ID, Version: buildinfo.Version, Interval: cfg.HeartbeatInterval,
-	}.Run(ctx)
+	}
+	worker := app.Worker{
+		Jobs: postgres.NewJobs(pool), Rehearser: rehearser.New(engine), Log: log, ID: cfg.ID,
+		Poll: 2 * time.Second, Lease: 30 * time.Second, Limit: 20 * time.Minute,
+	}
+	beating := make(chan error, 1)
+	go func() { beating <- heartbeat.Run(ctx) }()
+	return errors.Join(worker.Run(ctx), <-beating)
 }

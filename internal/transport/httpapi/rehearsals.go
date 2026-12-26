@@ -1,7 +1,10 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 
 	"github.com/google/uuid"
 
@@ -46,7 +49,8 @@ func (s server) ListRehearsals(ctx context.Context, req oas.ListRehearsalsReques
 	out := oas.ListRehearsals200JSONResponse{Items: make([]oas.RehearsalSummary, 0, len(page.Items))}
 	for _, r := range page.Items {
 		out.Items = append(out.Items, oas.RehearsalSummary{
-			Id: uuid.MustParse(r.ID), Name: r.Name, Status: oas.RehearsalStatus(r.Status), CreatedAt: r.CreatedAt,
+			Id: uuid.MustParse(r.ID), Name: r.Name, Status: oas.RehearsalStatus(r.Status), Verdict: optional(oas.Verdict(r.Verdict)),
+			CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 		})
 	}
 	if page.Next != "" {
@@ -54,6 +58,39 @@ func (s server) ListRehearsals(ctx context.Context, req oas.ListRehearsalsReques
 		out.Next = &next
 	}
 	return out, nil
+}
+
+// GetReport implements GET /api/v1/rehearsals/{id}/report.
+func (s server) GetReport(ctx context.Context, req oas.GetReportRequestObject) (oas.GetReportResponseObject, error) {
+	report, err := s.deps.Rehearsals.Report(ctx, req.Id.String())
+	if err != nil {
+		return nil, err
+	}
+	out, err := toReport(report)
+	return oas.GetReport200JSONResponse(out), err
+}
+
+// toReport relies on both types having the same JSON. A test makes sure of it.
+func toReport(in rehearsal.Report) (oas.Report, error) {
+	var out oas.Report
+	document, err := json.Marshal(in)
+	if err != nil {
+		return out, fmt.Errorf("write report: %w", err)
+	}
+	strict := json.NewDecoder(bytes.NewReader(document))
+	strict.DisallowUnknownFields()
+	if err := strict.Decode(&out); err != nil {
+		return out, fmt.Errorf("convert report: %w", err)
+	}
+	return out, nil
+}
+
+// optional leaves an empty value out of the JSON.
+func optional[T ~string](value T) *T {
+	if value == "" {
+		return nil
+	}
+	return &value
 }
 
 // fromSettings fills in the defaults for whatever the caller left out.
@@ -78,7 +115,8 @@ func set[T any](target, value *T) {
 // toRehearsal may use MustParse, because we made the ID ourselves.
 func toRehearsal(r rehearsal.Rehearsal) oas.Rehearsal {
 	return oas.Rehearsal{
-		Id: uuid.MustParse(r.ID), Name: r.Name, Status: oas.RehearsalStatus(r.Status), CreatedAt: r.CreatedAt,
+		Id: uuid.MustParse(r.ID), Name: r.Name, Status: oas.RehearsalStatus(r.Status), Verdict: optional(oas.Verdict(r.Verdict)),
+		Problem: optional(r.Problem), CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 		SchemaSql: r.SchemaSQL, MigrationSql: r.MigrationSQL,
 		Settings: oas.RehearsalSettings{
 			PostgresVersion: &r.Settings.PostgresVersion, Rows: &r.Settings.Rows,

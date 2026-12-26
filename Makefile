@@ -18,9 +18,10 @@ setup: ## Install dependencies (run once after cloning)
 	pnpm install
 
 dev: ## Start everything, with live reload for the console
-	$(COMPOSE) up --build --detach
+	$(COMPOSE) up --build --detach --remove-orphans
+	go build -o bin/worker ./cmd/worker
 	@echo "API: http://localhost:$${API_PORT:-18080}"
-	pnpm dev
+	@bin/worker & worker=$$!; pnpm dev; kill $$worker 2>/dev/null; wait $$worker || true
 
 stop: ## Stop the services and keep the data
 	$(COMPOSE) down

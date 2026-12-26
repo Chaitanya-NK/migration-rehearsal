@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
@@ -35,4 +36,38 @@ type RehearsalStore interface {
 	// List returns the newest first, and only those older than before. An empty
 	// before means all of them. It leaves out the SQL, which can be large.
 	List(ctx context.Context, before string, limit int) ([]rehearsal.Rehearsal, error)
+	// Report returns nil when there is no report.
+	Report(ctx context.Context, id string) (*rehearsal.Report, error)
+}
+
+// Job is a rehearsal that a worker has taken.
+type Job struct {
+	rehearsal.Rehearsal
+	WorkerID string
+	Attempt  int // 1 for the first
+}
+
+// ErrJobGone means that the job no longer belongs to this worker.
+var ErrJobGone = errors.New("the job belongs to somebody else now")
+
+// JobQueue hands out rehearsals to workers. Every method except Claim returns
+// ErrJobGone, and changes nothing, once another worker has taken over.
+type JobQueue interface {
+	// Claim takes the oldest job that is free. It returns nil when there is none.
+	Claim(ctx context.Context, workerID string, lease time.Duration) (*Job, error)
+	// Extend keeps the job for another lease.
+	Extend(ctx context.Context, job Job, lease time.Duration) error
+	// Release puts the job back, for any worker to take after the delay.
+	Release(ctx context.Context, job Job, attempts int, delay time.Duration) error
+	Finish(ctx context.Context, job Job, report rehearsal.Report) error
+	// Fail ends the rehearsal without a report. The problem is shown to the user.
+	Fail(ctx context.Context, job Job, problem string) error
+}
+
+// Rehearser runs a rehearsal in a sandbox.
+type Rehearser interface {
+	Ready(ctx context.Context) error
+	// Rehearse returns a rehearsal.UnusableError if trying again makes no sense.
+	// Say receives one line at a time about what is going on.
+	Rehearse(ctx context.Context, spec rehearsal.Spec, say func(line string)) (rehearsal.Report, error)
 }

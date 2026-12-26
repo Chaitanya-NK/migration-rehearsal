@@ -2,8 +2,10 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -49,16 +51,8 @@ func (s Rehearsals) Get(ctx context.Context, id string) (*rehearsal.Rehearsal, e
 	if err != nil {
 		return nil, fmt.Errorf("read rehearsal: %w", err)
 	}
-	return &rehearsal.Rehearsal{
-		ID: row.ID.String(), Status: rehearsal.Status(row.Status), CreatedAt: row.CreatedAt.UTC(),
-		Spec: rehearsal.Spec{
-			Name: row.Name, SchemaSQL: row.SchemaSql, MigrationSQL: row.MigrationSql,
-			Settings: rehearsal.Settings{
-				PostgresVersion: int(row.PostgresVersion), Rows: row.TableRows,
-				TrafficRate: int(row.TrafficRate), OneTransaction: row.OneTransaction,
-			},
-		},
-	}, nil
+	r := toRehearsal(row)
+	return &r, nil
 }
 
 // List returns the newest rehearsals that are older than before, without their SQL.
@@ -78,9 +72,52 @@ func (s Rehearsals) List(ctx context.Context, before string, limit int) ([]rehea
 	out := make([]rehearsal.Rehearsal, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, rehearsal.Rehearsal{
-			ID: row.ID.String(), Status: rehearsal.Status(row.Status), CreatedAt: row.CreatedAt.UTC(),
+			ID: row.ID.String(), Status: rehearsal.Status(row.Status), Verdict: rehearsal.Verdict(row.Verdict),
+			CreatedAt: row.CreatedAt.UTC(), StartedAt: utc(row.StartedAt), FinishedAt: utc(row.FinishedAt),
 			Spec: rehearsal.Spec{Name: row.Name},
 		})
 	}
 	return out, nil
+}
+
+// Report returns the report of a rehearsal, or nil when there is none.
+func (s Rehearsals) Report(ctx context.Context, id string) (*rehearsal.Report, error) {
+	key, err := uuid.Parse(id)
+	if err != nil {
+		return nil, fmt.Errorf("read rehearsal ID: %w", err)
+	}
+	document, err := s.q.GetReport(ctx, key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil //nolint:nilnil // documented on the port
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read report: %w", err)
+	}
+	var out rehearsal.Report
+	if err := json.Unmarshal(document, &out); err != nil {
+		return nil, fmt.Errorf("understand report: %w", err)
+	}
+	return &out, nil
+}
+
+func toRehearsal(row dbgen.Rehearsal) rehearsal.Rehearsal {
+	return rehearsal.Rehearsal{
+		ID: row.ID.String(), Status: rehearsal.Status(row.Status), Verdict: rehearsal.Verdict(row.Verdict), Problem: row.Problem,
+		CreatedAt: row.CreatedAt.UTC(), StartedAt: utc(row.StartedAt), FinishedAt: utc(row.FinishedAt),
+		Spec: rehearsal.Spec{
+			Name: row.Name, SchemaSQL: row.SchemaSql, MigrationSQL: row.MigrationSql,
+			Settings: rehearsal.Settings{
+				PostgresVersion: int(row.PostgresVersion), Rows: row.TableRows,
+				TrafficRate: int(row.TrafficRate), OneTransaction: row.OneTransaction,
+			},
+		},
+	}
+}
+
+func utc(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+	return &u
 }

@@ -41,6 +41,10 @@ func (f *fakeRehearsals) List(_ context.Context, before string, limit int) ([]re
 	return out, nil
 }
 
+func (f *fakeRehearsals) Report(context.Context, string) (*rehearsal.Report, error) {
+	return nil, nil //nolint:nilnil // documented on the port
+}
+
 func newRehearsals() (app.Rehearsals, *fakeRehearsals) {
 	store, n := &fakeRehearsals{}, 0
 	return app.Rehearsals{
@@ -87,6 +91,9 @@ func TestGetUnknownRehearsal(t *testing.T) {
 	uc, _ := newRehearsals()
 	if _, err := uc.Get(t.Context(), "nope"); apperr.From(err).Kind != apperr.KindNotFound {
 		t.Fatalf("Get() = %v, want not found", err)
+	}
+	if _, err := uc.Report(t.Context(), "nope"); apperr.From(err).Code != "report_not_found" {
+		t.Fatalf("Report() = %v, want not found", err)
 	}
 }
 

@@ -7,19 +7,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
-	"sync"
 	"text/tabwriter"
-	"time"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/docker"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/pipeline"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
-	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/traffic"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/verdict"
 )
-
-// calm is how long the traffic runs before and after the migration.
-const calm = 3 * time.Second
 
 // rehearse runs a migration in a sandbox, under traffic.
 func rehearse(ctx context.Context, args []string, out io.Writer) error {
@@ -43,46 +37,28 @@ func rehearse(ctx context.Context, args []string, out io.Writer) error {
 		return fmt.Errorf("read %s: %w", flags.Arg(0), err)
 	}
 
-	return withSandbox(ctx, out, *schemaFile, *rows, func(box *docker.Sandbox) error {
-		opts := traffic.DefaultOptions()
-		opts.Rate = *rate
-		load, err := traffic.Start(ctx, box.MigratorURL, opts)
-		if err != nil {
-			return err
-		}
-		samples := sync.OnceValue(func() []traffic.Sample { return load.Stop(10 * time.Second) })
-		defer samples()
-		if err := pause(ctx, calm); err != nil {
-			return err
-		}
-		_, _ = fmt.Fprintln(out, "\nRunning the migration.")
-		result, err := runner.Run(ctx, runner.Options{
-			MigratorURL: box.MigratorURL, AdminURL: box.AdminURL, Statements: statements, OneTransaction: *one,
-			OnStep: func(s runner.Statement) { _, _ = fmt.Fprintf(out, "  %s\n", oneLine(s.SQL)) },
+	schema, err := os.ReadFile(*schemaFile)
+	if err != nil {
+		return fmt.Errorf("read the schema: %w", err)
+	}
+
+	return withSandbox(ctx, out, "", 0, func(box *docker.Sandbox) error {
+		done, err := pipeline.Run(ctx, pipeline.Input{
+			AdminURL: box.AdminURL, MigratorURL: box.MigratorURL, Schema: string(schema), Statements: statements,
+			Rows: *rows, TrafficRate: *rate, OneTransaction: *one,
+			Say: func(line string) { _, _ = fmt.Fprintln(out, "  "+line) },
 		})
 		if err != nil {
 			return err
 		}
-		if err := pause(ctx, calm); err != nil {
-			return err
-		}
-		printSteps(out, result)
-		return printReport(out, result, verdict.Judge(result, load.Started(), samples()))
+		printSteps(out, done.Migration)
+		return printReport(out, done.Migration, done.Report)
 	})
-}
-
-func pause(ctx context.Context, d time.Duration) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(d):
-		return nil
-	}
 }
 
 func printSteps(out io.Writer, result runner.Result) {
 	for i, s := range result.Steps {
-		_, _ = fmt.Fprintf(out, "\n%d. %s\n   took %s", i+1, oneLine(s.SQL), round(s.Took))
+		_, _ = fmt.Fprintf(out, "\n%d. %s\n   took %s", i+1, pipeline.OneLine(s.SQL), round(s.Took))
 		if s.Queued > 0 {
 			_, _ = fmt.Fprintf(out, ", of which %s waiting for a lock", round(s.Queued))
 		}
@@ -120,7 +96,7 @@ func printReport(out io.Writer, result runner.Result, report verdict.Report) err
 	for _, f := range report.Findings {
 		_, _ = fmt.Fprintf(out, "\n  %s", f.Level)
 		if f.Step >= 0 {
-			_, _ = fmt.Fprintf(out, "  %s", oneLine(result.Steps[f.Step].SQL))
+			_, _ = fmt.Fprintf(out, "  %s", pipeline.OneLine(result.Steps[f.Step].SQL))
 		}
 		_, _ = fmt.Fprintf(out, "\n  %s\n", f.Text)
 	}
@@ -139,13 +115,4 @@ func stops(m runner.Mode) string {
 	default:
 		return "neither reads nor writes"
 	}
-}
-
-// oneLine makes a statement fit on one line of the terminal.
-func oneLine(sql string) string {
-	text := []rune(strings.Join(strings.Fields(sql), " "))
-	if len(text) > 100 {
-		return string(text[:97]) + "..."
-	}
-	return string(text)
 }

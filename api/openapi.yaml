@@ -76,6 +76,24 @@ paths:
               schema: { $ref: "#/components/schemas/Rehearsal" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/v1/rehearsals/{id}/report:
+    get:
+      operationId: getReport
+      summary: Read the report of a finished rehearsal
+      tags: [rehearsals]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Report" }
+        default:
+          $ref: "#/components/responses/Problem"
 components:
   responses:
     Problem:
@@ -143,16 +161,96 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         status: { $ref: "#/components/schemas/RehearsalStatus" }
+        verdict: { $ref: "#/components/schemas/Verdict" }
         createdAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
     Rehearsal:
       allOf:
         - $ref: "#/components/schemas/RehearsalSummary"
         - type: object
           required: [schemaSql, migrationSql, settings]
           properties:
+            problem:
+              type: string
+              description: Why there is no report. Only if the status is failed.
             schemaSql: { type: string }
             migrationSql: { type: string }
             settings: { $ref: "#/components/schemas/RehearsalSettings" }
+    Verdict:
+      type: string
+      enum: [safe, risky, dangerous]
+    Report:
+      type: object
+      required: [verdict, findings, statements, requests, tables]
+      properties:
+        verdict: { $ref: "#/components/schemas/Verdict" }
+        findings:
+          type: array
+          description: The reasons for the verdict, worst first
+          items: { $ref: "#/components/schemas/Finding" }
+        statements:
+          type: array
+          items: { $ref: "#/components/schemas/StatementReport" }
+        requests:
+          type: array
+          items: { $ref: "#/components/schemas/RequestReport" }
+        tables:
+          type: array
+          items: { $ref: "#/components/schemas/TableReport" }
+    Finding:
+      type: object
+      required: [level, statement, text]
+      properties:
+        level: { type: string, enum: [note, risky, dangerous] }
+        statement: { type: integer, description: "Position in statements, from 1. 0 if it is about all of them." }
+        text: { type: string }
+    StatementReport:
+      type: object
+      required: [sql, line, startedMs, tookMs, queuedMs, locks, waits]
+      properties:
+        sql: { type: string }
+        line: { type: integer, description: Line in the migration. 0 if we added the statement. }
+        startedMs: { type: number, format: double, description: Since the start of the migration }
+        tookMs: { type: number, format: double }
+        queuedMs: { type: number, format: double, description: The part of tookMs that it waited for a lock itself }
+        locks:
+          type: array
+          items: { $ref: "#/components/schemas/LockReport" }
+        waits:
+          type: array
+          items: { $ref: "#/components/schemas/WaitReport" }
+    LockReport:
+      type: object
+      required: [table, mode, blocksReads, blocksWrites, heldMs]
+      properties:
+        table: { type: string }
+        mode: { type: string, example: ACCESS EXCLUSIVE }
+        blocksReads: { type: boolean }
+        blocksWrites: { type: boolean }
+        heldMs: { type: number, format: double, description: Includes the time that it queued for the lock }
+    WaitReport:
+      type: object
+      required: [table, for, longestMs]
+      properties:
+        table: { type: string }
+        for: { type: string, description: "The lock that the requests wanted, or \"a row\"" }
+        longestMs: { type: number, format: double }
+    RequestReport:
+      type: object
+      required: [kind, table, usualMs, slowestMs, failed]
+      properties:
+        kind: { type: string, enum: [read, write] }
+        table: { type: string }
+        usualMs: { type: number, format: double, description: 99 of 100 were faster than this before the migration }
+        slowestMs: { type: number, format: double, description: During the migration. 0 if it was too quick to meet any. }
+        failed: { type: integer }
+    TableReport:
+      type: object
+      required: [name, rows]
+      properties:
+        name: { type: string }
+        rows: { type: integer, format: int64 }
     RehearsalPage:
       type: object
       required: [items]

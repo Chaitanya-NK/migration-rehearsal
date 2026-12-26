@@ -1,0 +1,111 @@
+// Package rehearser connects the engine to a Docker sandbox. It implements
+// app.Rehearser.
+package rehearser
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/docker"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/pipeline"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
+)
+
+// Rehearser runs each rehearsal in a sandbox of its own.
+type Rehearser struct{ engine *docker.Engine }
+
+// New returns a Rehearser that uses this Docker engine.
+func New(engine *docker.Engine) Rehearser { return Rehearser{engine: engine} }
+
+// Ready reports whether Docker answers.
+func (r Rehearser) Ready(ctx context.Context) error {
+	if err := r.engine.Ping(ctx); err != nil {
+		return fmt.Errorf("check docker: %w", err)
+	}
+	return nil
+}
+
+// Rehearse runs the whole rehearsal, and always removes the sandbox.
+func (r Rehearser) Rehearse(ctx context.Context, spec rehearsal.Spec, say func(string)) (_ rehearsal.Report, err error) {
+	statements, err := runner.Split(spec.MigrationSQL)
+	if err != nil {
+		return rehearsal.Report{}, &rehearsal.UnusableError{Text: "The migration cannot be read: " + err.Error()}
+	}
+	opts := docker.DefaultOptions()
+	opts.PostgresVersion = spec.Settings.PostgresVersion
+	say(fmt.Sprintf("Starting PostgreSQL %d in a sandbox.", opts.PostgresVersion))
+	box, err := docker.Start(ctx, r.engine, opts)
+	if err != nil {
+		return rehearsal.Report{}, fmt.Errorf("start the sandbox: %w", err)
+	}
+	defer func() { err = errors.Join(err, box.Close(ctx)) }()
+
+	out, err := pipeline.Run(ctx, pipeline.Input{
+		AdminURL: box.AdminURL, MigratorURL: box.MigratorURL, Schema: spec.SchemaSQL, Statements: statements,
+		Rows: spec.Settings.Rows, TrafficRate: spec.Settings.TrafficRate, OneTransaction: spec.Settings.OneTransaction,
+		Say: say,
+	})
+	var bad *pipeline.InputError
+	if errors.As(err, &bad) {
+		return rehearsal.Report{}, &rehearsal.UnusableError{Text: "This schema cannot be rehearsed: " + bad.Error()}
+	}
+	if err != nil {
+		return rehearsal.Report{}, fmt.Errorf("rehearse: %w", err)
+	}
+	return toReport(out), nil
+}
+
+func toReport(out pipeline.Outcome) rehearsal.Report {
+	report := rehearsal.Report{
+		Verdict:    rehearsal.Verdict(strings.ToLower(out.Report.Level.String())),
+		Findings:   make([]rehearsal.Finding, 0, len(out.Report.Findings)),
+		Statements: make([]rehearsal.StatementReport, 0, len(out.Migration.Steps)),
+		Requests:   make([]rehearsal.RequestReport, 0, len(out.Report.Impact)),
+		Tables:     make([]rehearsal.TableReport, 0, len(out.Tables)),
+	}
+	for _, f := range out.Report.Findings {
+		report.Findings = append(report.Findings, rehearsal.Finding{
+			Level: strings.ToLower(f.Level.String()), Statement: f.Step + 1, Text: f.Text,
+		})
+	}
+	for _, s := range out.Migration.Steps {
+		report.Statements = append(report.Statements, toStatement(s))
+	}
+	for _, i := range out.Report.Impact {
+		report.Requests = append(report.Requests, rehearsal.RequestReport{
+			Kind: string(i.Kind), Table: i.Table, UsualMs: ms(i.Before.P99), SlowestMs: ms(i.During.Max), Failed: i.Broken,
+		})
+	}
+	for _, t := range out.Tables {
+		report.Tables = append(report.Tables, rehearsal.TableReport{Name: t.Table, Rows: t.Rows})
+	}
+	return report
+}
+
+func toStatement(s runner.Step) rehearsal.StatementReport {
+	out := rehearsal.StatementReport{
+		SQL: s.SQL, Line: s.Line, StartedMs: ms(s.At), TookMs: ms(s.Took), QueuedMs: ms(s.Queued),
+		Locks: make([]rehearsal.LockReport, 0, len(s.Locks)),
+		Waits: make([]rehearsal.WaitReport, 0, len(s.Waits)),
+	}
+	for _, l := range s.Locks {
+		out.Locks = append(out.Locks, rehearsal.LockReport{
+			Table: l.Table, Mode: l.Mode.String(), BlocksReads: l.Mode.BlocksReads(), BlocksWrites: l.Mode.BlocksWrites(), HeldMs: ms(l.For),
+		})
+	}
+	for _, w := range s.Waits {
+		wanted := w.Mode.String()
+		if w.Mode == 0 {
+			wanted = "a row"
+		}
+		out.Waits = append(out.Waits, rehearsal.WaitReport{Table: w.Table, For: wanted, LongestMs: ms(w.Longest)})
+	}
+	return out
+}
+
+// ms keeps one digit after the point, which is as exact as we can be.
+func ms(d time.Duration) float64 { return float64(d.Round(100*time.Microsecond).Microseconds()) / 1000 }

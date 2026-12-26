@@ -46,9 +46,13 @@ type Spec struct {
 // Rehearsal is one request, and what became of it.
 type Rehearsal struct {
 	Spec
-	ID        string
-	Status    Status
-	CreatedAt time.Time
+	ID         string
+	Status     Status
+	Verdict    Verdict // empty until there is a report
+	Problem    string  // why there is no report, if it failed
+	CreatedAt  time.Time
+	StartedAt  *time.Time
+	FinishedAt *time.Time
 }
 
 const (
