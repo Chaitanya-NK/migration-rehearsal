@@ -159,7 +159,9 @@ func containerSpec(image, sockets, password string, opts Options) map[string]any
 		// crashed, and AutoRemove then deletes the container and its data. INT asks
 		// Postgres to drop its connections and stop at once.
 		"Entrypoint": []string{"timeout", "--signal=INT", "--kill-after=10", lifetime, "docker-entrypoint.sh"},
-		"Cmd":        []string{"postgres", "-c", "listen_addresses=127.0.0.1", "-c", "max_connections=300"},
+		// Without fsync, a busy disk cannot make every write pause. That would look
+		// like a lock, and nobody needs this data after a crash.
+		"Cmd": []string{"postgres", "-c", "listen_addresses=127.0.0.1", "-c", "max_connections=300", "-c", "fsync=off"},
 		"Env": []string{
 			"POSTGRES_PASSWORD=" + password,
 			"POSTGRES_DB=" + Database,
