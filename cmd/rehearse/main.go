@@ -39,7 +39,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		_, err := fmt.Fprintln(out, buildinfo.Version)
 		return err
 	case "sandbox":
-		return sandbox(ctx, out)
+		return sandbox(ctx, args[1:], out)
 	case "status":
 		return status(ctx, args[1:], out)
 	case "help", "-h", "--help":
