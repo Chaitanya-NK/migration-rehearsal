@@ -1,4 +1,5 @@
 // The one place where screens get their components. Everything here is Kinetic UI.
+export { Accordion, AccordionItem } from "./components/kinetic/accordion";
 export { Alert, EmptyState } from "./components/kinetic/alert";
 export { Avatar } from "./components/kinetic/avatar";
 export { Badge, type BadgeProps } from "./components/kinetic/badge";
@@ -39,5 +40,6 @@ export {
   TableRow,
 } from "./components/kinetic/table";
 export { SegmentedControl } from "./components/kinetic/tabs";
+export { Tooltip } from "./components/kinetic/tooltip";
 export { OceanTheme } from "./ocean-theme";
 export * from "./icons";

@@ -78,8 +78,12 @@ func TestJudgeTraffic(t *testing.T) {
 	worse := traffic.Operation{Kind: traffic.Write, Table: "products"}
 	always := traffic.Operation{Kind: traffic.Write, Table: "broken"}
 	started := time.Now()
+	change := func(table string) runner.Step {
+		return runner.Step{LockTimeout: true, Locks: []runner.Lock{{Table: table, Mode: accessExclusive}}}
+	}
+	steps := []runner.Step{change("orders"), change("products"), change("orders")}
 	// The migration runs from second 3 to second 5.
-	got := Judge(runner.Result{Start: started.Add(3 * s), Took: 2 * s}, started, []traffic.Sample{
+	got := Judge(runner.Result{Start: started.Add(3 * s), Took: 2 * s, Steps: steps}, started, []traffic.Sample{
 		{Operation: good, At: 1 * s, Took: time.Millisecond},
 		{Operation: bad, At: 1 * s, Took: time.Millisecond},
 		{Operation: worse, At: 1 * s, Took: time.Millisecond},
@@ -89,7 +93,7 @@ func TestJudgeTraffic(t *testing.T) {
 		{Operation: bad, At: 6 * s, Took: time.Millisecond, Err: "gone"},
 		{Operation: always, At: 6 * s, Took: time.Millisecond, Err: "no such luck"},
 	})
-	if len(got.Findings) != 1 || got.Level != Dangerous || !strings.Contains(got.Findings[0].Text, "(read products, write products): gone") {
+	if len(got.Findings) != 1 || got.Level != Dangerous || got.Findings[0].Step != 1 || !strings.Contains(got.Findings[0].Text, "(read products, write products): gone") {
 		t.Errorf("findings = %+v, want one about products", got.Findings)
 	}
 	want := map[traffic.Operation]struct {

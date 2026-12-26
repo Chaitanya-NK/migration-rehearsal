@@ -17,7 +17,7 @@ import { ago, count, duration, exactTime } from "@/lib/format";
 import { Page } from "@/lib/page";
 import { CancelButton } from "./cancel-button";
 import { stageBadge } from "./live";
-import { NoReport, Result } from "./result";
+import { NoReport, ReportView } from "./report-view";
 import { RunView } from "./run-view";
 import { isActive, StatusBadge } from "./status-badge";
 import { useLiveEvents } from "./use-live-events";
@@ -121,7 +121,7 @@ function Loaded({ rehearsal }: { rehearsal: Rehearsal }) {
         )
       ) : (
         <div className={appear}>
-          <Result rehearsal={rehearsal} />
+          <ReportView rehearsal={rehearsal} />
         </div>
       )}
     </Frame>

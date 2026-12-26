@@ -109,25 +109,25 @@ func (e RehearsalStage) Valid() bool {
 
 // Defines values for RehearsalStatus.
 const (
-	Cancelled RehearsalStatus = "cancelled"
-	Failed    RehearsalStatus = "failed"
-	Finished  RehearsalStatus = "finished"
-	Queued    RehearsalStatus = "queued"
-	Running   RehearsalStatus = "running"
+	RehearsalStatusCancelled RehearsalStatus = "cancelled"
+	RehearsalStatusFailed    RehearsalStatus = "failed"
+	RehearsalStatusFinished  RehearsalStatus = "finished"
+	RehearsalStatusQueued    RehearsalStatus = "queued"
+	RehearsalStatusRunning   RehearsalStatus = "running"
 )
 
 // Valid indicates whether the value is a known member of the RehearsalStatus enum.
 func (e RehearsalStatus) Valid() bool {
 	switch e {
-	case Cancelled:
+	case RehearsalStatusCancelled:
 		return true
-	case Failed:
+	case RehearsalStatusFailed:
 		return true
-	case Finished:
+	case RehearsalStatusFinished:
 		return true
-	case Queued:
+	case RehearsalStatusQueued:
 		return true
-	case Running:
+	case RehearsalStatusRunning:
 		return true
 	default:
 		return false
@@ -164,6 +164,24 @@ func (e StuckRequestsKind) Valid() bool {
 	case StuckRequestsKindRead:
 		return true
 	case StuckRequestsKindWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TroubleKind.
+const (
+	TroubleKindFailed TroubleKind = "failed"
+	TroubleKindWaited TroubleKind = "waited"
+)
+
+// Valid indicates whether the value is a known member of the TroubleKind enum.
+func (e TroubleKind) Valid() bool {
+	switch e {
+	case TroubleKindFailed:
+		return true
+	case TroubleKindWaited:
 		return true
 	default:
 		return false
@@ -365,6 +383,9 @@ type RequestReport struct {
 	SlowestMs float64 `json:"slowestMs"`
 	Table     string  `json:"table"`
 
+	// Troubles The times in which these requests waited or failed. Empty in old reports.
+	Troubles []Trouble `json:"troubles"`
+
 	// UsualMs 99 of 100 were faster than this before the migration
 	UsualMs float64 `json:"usualMs"`
 }
@@ -431,6 +452,19 @@ type TrafficSecond struct {
 	// Stuck Requests that have been waiting for more than 100 ms
 	Stuck []StuckRequests `json:"stuck"`
 }
+
+// Trouble defines model for Trouble.
+type Trouble struct {
+	// FromMs Since the start of the migration. Can be negative.
+	FromMs    float64     `json:"fromMs"`
+	Kind      TroubleKind `json:"kind"`
+	LongestMs float64     `json:"longestMs"`
+	Requests  int         `json:"requests"`
+	ToMs      float64     `json:"toMs"`
+}
+
+// TroubleKind defines model for Trouble.Kind.
+type TroubleKind string
 
 // Verdict defines model for Verdict.
 type Verdict string

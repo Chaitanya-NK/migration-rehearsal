@@ -359,13 +359,26 @@ components:
         longestMs: { type: number, format: double }
     RequestReport:
       type: object
-      required: [kind, table, usualMs, slowestMs, failed]
+      required: [kind, table, usualMs, slowestMs, failed, troubles]
       properties:
         kind: { type: string, enum: [read, write] }
         table: { type: string }
         usualMs: { type: number, format: double, description: 99 of 100 were faster than this before the migration }
         slowestMs: { type: number, format: double, description: During the migration. 0 if it was too quick to meet any. }
         failed: { type: integer }
+        troubles:
+          type: array
+          description: The times in which these requests waited or failed. Empty in old reports.
+          items: { $ref: "#/components/schemas/Trouble" }
+    Trouble:
+      type: object
+      required: [kind, fromMs, toMs, requests, longestMs]
+      properties:
+        kind: { type: string, enum: [waited, failed] }
+        fromMs: { type: number, format: double, description: Since the start of the migration. Can be negative. }
+        toMs: { type: number, format: double }
+        requests: { type: integer }
+        longestMs: { type: number, format: double }
     TableReport:
       type: object
       required: [name, rows]

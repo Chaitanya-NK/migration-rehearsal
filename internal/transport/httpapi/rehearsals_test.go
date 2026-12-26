@@ -21,7 +21,7 @@ func TestReportMatchesTheContract(t *testing.T) {
 			Locks: []rehearsal.LockReport{{Table: "a", Mode: "SHARE", BlocksWrites: true, HeldMs: 3}},
 			Waits: []rehearsal.WaitReport{{Table: "a", For: "a row", LongestMs: 2}},
 		}},
-		Requests: []rehearsal.RequestReport{{Kind: "write", Table: "a", UsualMs: 1, SlowestMs: 9, Failed: 4}},
+		Requests: []rehearsal.RequestReport{{Kind: "write", Table: "a", UsualMs: 1, SlowestMs: 9, Failed: 4, Troubles: []rehearsal.Trouble{{Kind: "waited", FromMs: -1, ToMs: 8, Requests: 3, LongestMs: 9}}}, {Kind: "read"}},
 		Tables:   []rehearsal.TableReport{{Name: "a", Rows: 5}},
 	})
 	if err != nil {
@@ -29,7 +29,7 @@ func TestReportMatchesTheContract(t *testing.T) {
 	}
 	s := out.Statements[0]
 	if out.Verdict != "dangerous" || !out.Verdict.Valid() || !out.Findings[0].Level.Valid() || !out.Requests[0].Kind.Valid() ||
-		s.TookMs != 3.5 || !s.Locks[0].BlocksWrites || s.Waits[0].For != "a row" || out.Requests[0].Failed != 4 || out.Tables[0].Rows != 5 {
+		s.TookMs != 3.5 || !s.Locks[0].BlocksWrites || s.Waits[0].For != "a row" || out.Requests[0].Failed != 4 || !out.Requests[0].Troubles[0].Kind.Valid() || out.Requests[1].Troubles == nil || out.Tables[0].Rows != 5 {
 		t.Errorf("toReport() = %+v", out)
 	}
 }

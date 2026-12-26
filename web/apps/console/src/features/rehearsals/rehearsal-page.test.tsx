@@ -113,7 +113,7 @@ test("follows a rehearsal, and keeps the run when it is over", async () => {
   expect(screen.getByRole("log").textContent).toContain("41 writes");
 
   fireEvent.click(screen.getByRole("button", { name: "See the report" }));
-  expect(await screen.findByText("Nothing got in the way of the traffic.")).toBeTruthy();
+  expect(await screen.findByText("This migration is safe to run")).toBeTruthy();
 });
 
 test("asks before it cancels", async () => {

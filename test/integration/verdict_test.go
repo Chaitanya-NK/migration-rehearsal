@@ -2,6 +2,7 @@ package integration
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,9 +55,19 @@ func TestVerdicts(t *testing.T) {
 			text := ""
 			if len(report.Findings) > 0 {
 				text = report.Findings[0].Text
+				if step := report.Findings[0].Step; step < 0 {
+					t.Errorf("no statement is blamed for %q", text)
+				}
 			}
 			if report.Level != c.want || !strings.Contains(text, c.text) || (c.text == "" && text != "") {
 				t.Errorf("got %s because of %q, want %s because of %q", report.Level, text, c.want, c.text)
+			}
+			// The timeline shows when requests failed. Only the rename makes any fail.
+			for _, impact := range report.Impact {
+				failed := slices.ContainsFunc(impact.Troubles, func(t verdict.Trouble) bool { return t.Failed })
+				if want := name == "rename" && impact.Table == "products"; failed != want {
+					t.Errorf("%v failed: %t, want %t", impact.Operation, failed, want)
+				}
 			}
 			if len(report.Impact) != 8 {
 				t.Errorf("the report covers %d operations, want 8", len(report.Impact))
