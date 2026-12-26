@@ -6,7 +6,9 @@ export type SystemComponent = components["schemas"]["SystemComponent"];
 export type ComponentState = components["schemas"]["ComponentState"];
 export type NewRehearsal = components["schemas"]["NewRehearsal"];
 export type Rehearsal = components["schemas"]["Rehearsal"];
+export type RehearsalEvent = components["schemas"]["RehearsalEvent"];
 export type RehearsalPage = components["schemas"]["RehearsalPage"];
+export type RehearsalStage = components["schemas"]["RehearsalStage"];
 export type RehearsalStats = components["schemas"]["RehearsalStats"];
 export type RehearsalStatus = components["schemas"]["RehearsalStatus"];
 export type RehearsalSummary = components["schemas"]["RehearsalSummary"];
@@ -35,6 +37,41 @@ function unwrap<T>({ data, error, response }: Result<T>): T {
   throw new ApiError(response.status, isProblem ? (error as Problem) : undefined);
 }
 
+export type Watcher = {
+  onEvent: (event: RehearsalEvent) => void;
+  /** The rehearsal is over, and nothing more will come. */
+  onEnd: () => void;
+  onConnection: (connected: boolean) => void;
+};
+
+const reconnectMs = 2_000;
+
+/** Follows a rehearsal live. Returns a function that stops it. */
+function watch(address: string, { onEvent, onEnd, onConnection }: Watcher): () => void {
+  let source: EventSource;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const connect = () => {
+    source = new EventSource(address);
+    source.onopen = () => onConnection(true);
+    source.onmessage = (message: MessageEvent<string>) =>
+      onEvent(JSON.parse(message.data) as RehearsalEvent);
+    source.addEventListener("end", () => {
+      source.close();
+      onEnd();
+    });
+    source.onerror = () => {
+      onConnection(false);
+      // A browser repeats a broken connection by itself, but gives up after an error page.
+      if (source.readyState === EventSource.CLOSED) timer = setTimeout(connect, reconnectMs);
+    };
+  };
+  connect();
+  return () => {
+    clearTimeout(timer);
+    source.close();
+  };
+}
+
 export function createApiClient(options: ClientOptions = {}) {
   const http = createClient<paths>(options);
   return {
@@ -54,6 +91,8 @@ export function createApiClient(options: ClientOptions = {}) {
       unwrap<Rehearsal>(
         await http.POST("/api/v1/rehearsals/{id}/cancel", { params: { path: { id } } }),
       ),
+    watchRehearsal: (id: string, watcher: Watcher) =>
+      watch(`${options.baseUrl ?? ""}/api/v1/rehearsals/${encodeURIComponent(id)}/events`, watcher),
     report: async (id: string, signal?: AbortSignal) =>
       unwrap<Report>(
         await http.GET("/api/v1/rehearsals/{id}/report", { params: { path: { id } }, signal }),

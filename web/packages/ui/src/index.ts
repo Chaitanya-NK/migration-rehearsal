@@ -4,13 +4,25 @@ export { Avatar } from "./components/kinetic/avatar";
 export { Badge, type BadgeProps } from "./components/kinetic/badge";
 export { Breadcrumb } from "./components/kinetic/breadcrumb";
 export { Button, buttonVariants } from "./components/kinetic/button";
-export { Sparkline } from "./components/kinetic/charts";
+export { AreaChart, Sparkline } from "./components/kinetic/charts";
 export { CodeBlock } from "./components/kinetic/code-block";
 export { CodeEditor } from "./components/kinetic/code-editor";
-export { Sheet, SheetContent, DialogTitle, DialogDescription } from "./components/kinetic/dialog";
+export { DataList } from "./components/kinetic/data-list";
+export {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Sheet,
+  SheetContent,
+} from "./components/kinetic/dialog";
 export { FileDropzone, FileItem, formatBytes } from "./components/kinetic/file-dropzone";
 export { Field, Input } from "./components/kinetic/input";
 export { LoadingOverlay } from "./components/kinetic/loading-overlay";
+export { LogViewer, type LogLine } from "./components/kinetic/log-viewer";
+export { ProgressSteps, type ProgressStep } from "./components/kinetic/progress-steps";
 export { SearchInput } from "./components/kinetic/search-input";
 export { Sidebar, SidebarItem, SidebarSection } from "./components/kinetic/sidebar";
 export { Bone } from "./components/kinetic/skeletons";

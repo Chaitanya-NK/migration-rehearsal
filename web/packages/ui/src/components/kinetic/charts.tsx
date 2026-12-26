@@ -207,8 +207,9 @@ export function LineChart<T extends Record<string, unknown>>({
   area,
   curved = true,
   showLegend = true,
+  highlight,
   className,
-}: CartesianProps<T> & { area?: boolean; curved?: boolean }) {
+}: CartesianProps<T> & { area?: boolean; curved?: boolean; /** Shades a part, from one index to another. */ highlight?: [number, number] }) {
   const [ref, w] = useChartSize<HTMLDivElement>();
   const [hover, setHover] = React.useState<number | null>(null);
   const id = React.useId().replace(/:/g, "");
@@ -247,6 +248,7 @@ export function LineChart<T extends Record<string, unknown>>({
           ))}
         </defs>
         <Axes ticks={4} max={max} w={w} h={height} format={format} labels={data.map((d) => String(d[index]))} xAt={xAt} />
+        {highlight ? <rect x={xAt(highlight[0]) - 6} y={PAD.top} width={xAt(highlight[1]) - xAt(highlight[0]) + 12} height={innerH} rx={6} fill="var(--kn-foreground)" opacity={0.09} /> : null}
         {series.map((s, j) => {
           const pts = data.map((d, i) => [xAt(i), yAt(Number(d[s.key] ?? 0))] as [number, number]);
           const line = path(pts, curved);
@@ -272,7 +274,7 @@ export function LineChart<T extends Record<string, unknown>>({
   );
 }
 
-export function AreaChart<T extends Record<string, unknown>>(props: CartesianProps<T> & { curved?: boolean }) {
+export function AreaChart<T extends Record<string, unknown>>(props: CartesianProps<T> & { curved?: boolean; highlight?: [number, number] }) {
   return <LineChart {...props} area />;
 }
 
