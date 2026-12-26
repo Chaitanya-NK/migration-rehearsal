@@ -80,6 +80,19 @@ func (s Rehearsals) List(ctx context.Context, before string, limit int) ([]rehea
 	return out, nil
 }
 
+// Cancel ends a rehearsal that has a job, and reports whether it had one.
+func (s Rehearsals) Cancel(ctx context.Context, id string) (bool, error) {
+	key, err := uuid.Parse(id)
+	if err != nil {
+		return false, fmt.Errorf("read rehearsal ID: %w", err)
+	}
+	n, err := s.q.CancelRehearsal(ctx, key)
+	if err != nil {
+		return false, fmt.Errorf("cancel rehearsal: %w", err)
+	}
+	return n > 0, nil
+}
+
 // Report returns the report of a rehearsal, or nil when there is none.
 func (s Rehearsals) Report(ctx context.Context, id string) (*rehearsal.Report, error) {
 	key, err := uuid.Parse(id)

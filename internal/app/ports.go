@@ -36,6 +36,8 @@ type RehearsalStore interface {
 	// List returns the newest first, and only those older than before. An empty
 	// before means all of them. It leaves out the SQL, which can be large.
 	List(ctx context.Context, before string, limit int) ([]rehearsal.Rehearsal, error)
+	// Cancel reports whether there was still something to cancel.
+	Cancel(ctx context.Context, id string) (bool, error)
 	// Report returns nil when there is no report.
 	Report(ctx context.Context, id string) (*rehearsal.Report, error)
 }
@@ -50,11 +52,14 @@ type Job struct {
 // ErrJobGone means that the job no longer belongs to this worker.
 var ErrJobGone = errors.New("the job belongs to somebody else now")
 
-// JobQueue hands out rehearsals to workers. Every method except Claim returns
-// ErrJobGone, and changes nothing, once another worker has taken over.
+// JobQueue hands out rehearsals to workers. Every method with a Job returns
+// ErrJobGone, and changes nothing, once another worker has taken over or somebody
+// has cancelled the rehearsal.
 type JobQueue interface {
 	// Claim takes the oldest job that is free. It returns nil when there is none.
 	Claim(ctx context.Context, workerID string, lease time.Duration) (*Job, error)
+	// Recover frees the jobs that this worker had when it crashed.
+	Recover(ctx context.Context, workerID string) error
 	// Extend keeps the job for another lease.
 	Extend(ctx context.Context, job Job, lease time.Duration) error
 	// Release puts the job back, for any worker to take after the delay.
@@ -67,6 +72,8 @@ type JobQueue interface {
 // Rehearser runs a rehearsal in a sandbox.
 type Rehearser interface {
 	Ready(ctx context.Context) error
+	// Clean removes the sandboxes that this worker left behind when it crashed.
+	Clean(ctx context.Context) error
 	// Rehearse returns a rehearsal.UnusableError if trying again makes no sense.
 	// Say receives one line at a time about what is going on.
 	Rehearse(ctx context.Context, spec rehearsal.Spec, say func(line string)) (rehearsal.Report, error)

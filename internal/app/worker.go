@@ -10,10 +10,13 @@ import (
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
 )
 
-const maxAttempts = 3
+const (
+	maxAttempts = 3
+	checkEvery  = 2 * time.Second // so that cancelling is quick
+)
 
 var (
-	errLostJob = errors.New("another worker has taken over")
+	errLostJob = errors.New("the job was cancelled, or another worker has it")
 	errTooLong = errors.New("the rehearsal takes too long")
 )
 
@@ -31,23 +34,16 @@ type Worker struct {
 
 // Run works until ctx ends.
 func (w Worker) Run(ctx context.Context) error {
-	ready := true
+	started, healthy := false, true
 	for ctx.Err() == nil {
-		if err := w.Rehearser.Ready(ctx); err != nil {
-			if ready && ctx.Err() == nil { // say it once, not every few seconds
-				w.Log.WarnContext(ctx, "cannot run rehearsals", "error", err)
-			}
-			ready = false
-		} else {
-			ready = true
-			job, err := w.Jobs.Claim(ctx, w.ID, w.Lease)
-			if err != nil && ctx.Err() == nil {
-				w.Log.WarnContext(ctx, "could not look for work", "error", err)
-			}
-			if job != nil {
-				w.work(ctx, *job)
-				continue
-			}
+		job, err := w.next(ctx, &started)
+		if err != nil && healthy && ctx.Err() == nil { // say it once, not every few seconds
+			w.Log.WarnContext(ctx, "cannot run rehearsals", "error", err)
+		}
+		healthy = err == nil
+		if job != nil {
+			w.work(ctx, *job)
+			continue
 		}
 		select {
 		case <-ctx.Done():
@@ -55,6 +51,21 @@ func (w Worker) Run(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// next returns a job, or nil when there is none. The first time, it cleans up
+// what an earlier worker with this ID left behind, if that one crashed.
+func (w Worker) next(ctx context.Context, started *bool) (*Job, error) {
+	if err := w.Rehearser.Ready(ctx); err != nil {
+		return nil, err
+	}
+	if !*started {
+		if err := errors.Join(w.Rehearser.Clean(ctx), w.Jobs.Recover(ctx, w.ID)); err != nil {
+			return nil, err
+		}
+		*started = true
+	}
+	return w.Jobs.Claim(ctx, w.ID, w.Lease)
 }
 
 // work runs one rehearsal and records how it ended.
@@ -75,7 +86,7 @@ func (w Worker) work(ctx context.Context, job Job) {
 	var saveErr error
 	switch {
 	case errors.Is(err, errLostJob):
-		// The other worker records the result.
+		// Whoever took the job away has already recorded why.
 	case err == nil:
 		saveErr = w.Jobs.Finish(saveCtx, job, report)
 	case errors.As(err, &unusable):
@@ -112,7 +123,7 @@ func (w Worker) rehearse(ctx context.Context, job Job, log *slog.Logger) (rehear
 }
 
 func (w Worker) keepLease(ctx context.Context, job Job, log *slog.Logger, cancel context.CancelCauseFunc) {
-	tick := time.NewTicker(w.Lease / 4)
+	tick := time.NewTicker(min(checkEvery, w.Lease/4))
 	defer tick.Stop()
 	safe := time.Now().Add(w.Lease) // until then, nobody can have taken over
 	for {

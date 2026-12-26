@@ -443,6 +443,13 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v1/rehearsals/{id} (the `GetRehearsal` operationId).
 	GetRehearsal(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// CancelRehearsal Stop a rehearsal that waits or runs
+	//
+	// Safe to repeat. A running one can take a few seconds to clean up.
+	//
+	// Corresponds with POST /api/v1/rehearsals/{id}/cancel (the `CancelRehearsal` operationId).
+	CancelRehearsal(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetReport Read the report of a finished rehearsal
 	//
 	// Corresponds with GET /api/v1/rehearsals/{id}/report (the `GetReport` operationId).
@@ -508,6 +515,23 @@ func (c *Client) CreateRehearsal(ctx context.Context, body CreateRehearsalJSONRe
 // Corresponds with GET /api/v1/rehearsals/{id} (the `GetRehearsal` operationId).
 func (c *Client) GetRehearsal(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetRehearsalRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CancelRehearsal Stop a rehearsal that waits or runs
+//
+// Safe to repeat. A running one can take a few seconds to clean up.
+//
+// Corresponds with POST /api/v1/rehearsals/{id}/cancel (the `CancelRehearsal` operationId).
+func (c *Client) CancelRehearsal(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCancelRehearsalRequest(c.Server, id)
 	if err != nil {
 		return nil, err
 	}
@@ -688,6 +712,40 @@ func NewGetRehearsalRequest(server string, id openapi_types.UUID) (*http.Request
 	return req, nil
 }
 
+// NewCancelRehearsalRequest constructs an http.Request for the CancelRehearsal method
+func NewCancelRehearsalRequest(server string, id openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/rehearsals/" + pathParam0 + "/cancel"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetReportRequest constructs an http.Request for the GetReport method
 func NewGetReportRequest(server string, id openapi_types.UUID) (*http.Request, error) {
 	var err error
@@ -820,6 +878,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /api/v1/rehearsals/{id} (the `GetRehearsal` operationId).
 	GetRehearsalWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetRehearsalResponse, error)
+
+	// CancelRehearsalWithResponse Stop a rehearsal that waits or runs
+	//
+	// Safe to repeat. A running one can take a few seconds to clean up.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/rehearsals/{id}/cancel (the `CancelRehearsal` operationId).
+	CancelRehearsalWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*CancelRehearsalResponse, error)
 
 	// GetReportWithResponse Read the report of a finished rehearsal
 	//
@@ -980,6 +1047,54 @@ func (r GetRehearsalResponse) ContentType() string {
 	return ""
 }
 
+type CancelRehearsalResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Rehearsal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CancelRehearsalResponse) GetJSON200() *Rehearsal {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CancelRehearsalResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CancelRehearsalResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CancelRehearsalResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CancelRehearsalResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CancelRehearsalResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetReportResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -1128,6 +1243,21 @@ func (c *ClientWithResponses) GetRehearsalWithResponse(ctx context.Context, id o
 	return ParseGetRehearsalResponse(rsp)
 }
 
+// CancelRehearsalWithResponse Stop a rehearsal that waits or runs
+//
+// Safe to repeat. A running one can take a few seconds to clean up.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/rehearsals/{id}/cancel (the `CancelRehearsal` operationId).
+func (c *ClientWithResponses) CancelRehearsalWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*CancelRehearsalResponse, error) {
+	rsp, err := c.CancelRehearsal(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCancelRehearsalResponse(rsp)
+}
+
 // GetReportWithResponse Read the report of a finished rehearsal
 //
 // Returns a wrapper object for the known response body format(s).
@@ -1229,6 +1359,39 @@ func ParseGetRehearsalResponse(rsp *http.Response) (*GetRehearsalResponse, error
 	}
 
 	response := &GetRehearsalResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Rehearsal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCancelRehearsalResponse parses an HTTP response from a CancelRehearsalWithResponse call
+func ParseCancelRehearsalResponse(rsp *http.Response) (*CancelRehearsalResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CancelRehearsalResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}

@@ -16,10 +16,24 @@ import (
 )
 
 // Rehearser runs each rehearsal in a sandbox of its own.
-type Rehearser struct{ engine *docker.Engine }
+type Rehearser struct {
+	engine *docker.Engine
+	owner  string
+}
 
-// New returns a Rehearser that uses this Docker engine.
-func New(engine *docker.Engine) Rehearser { return Rehearser{engine: engine} }
+// New returns a Rehearser that uses this Docker engine. The owner tells its
+// sandboxes apart from others on the same machine.
+func New(engine *docker.Engine, owner string) Rehearser {
+	return Rehearser{engine: engine, owner: owner}
+}
+
+// Clean removes the sandboxes that this owner left behind.
+func (r Rehearser) Clean(ctx context.Context) error {
+	if _, err := docker.RemoveLeftovers(ctx, r.engine, r.owner); err != nil {
+		return fmt.Errorf("clean up: %w", err)
+	}
+	return nil
+}
 
 // Ready reports whether Docker answers.
 func (r Rehearser) Ready(ctx context.Context) error {
@@ -36,6 +50,7 @@ func (r Rehearser) Rehearse(ctx context.Context, spec rehearsal.Spec, say func(s
 		return rehearsal.Report{}, &rehearsal.UnusableError{Text: "The migration cannot be read: " + err.Error()}
 	}
 	opts := docker.DefaultOptions()
+	opts.Owner = r.owner
 	opts.PostgresVersion = spec.Settings.PostgresVersion
 	say(fmt.Sprintf("Starting PostgreSQL %d in a sandbox.", opts.PostgresVersion))
 	box, err := docker.Start(ctx, r.engine, opts)

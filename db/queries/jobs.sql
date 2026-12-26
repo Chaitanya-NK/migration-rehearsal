@@ -54,3 +54,13 @@ WITH done AS (
     RETURNING j.rehearsal_id
 )
 UPDATE rehearsals r SET status = 'failed', finished_at = now(), problem = sqlc.arg(problem) FROM done WHERE r.id = done.rehearsal_id;
+
+-- The worker that has the job notices that it is gone, and stops.
+-- name: CancelRehearsal :execrows
+WITH gone AS (
+    DELETE FROM rehearsal_jobs j WHERE j.rehearsal_id = sqlc.arg(id) RETURNING j.rehearsal_id
+)
+UPDATE rehearsals r SET status = 'cancelled', finished_at = now() FROM gone WHERE r.id = gone.rehearsal_id;
+
+-- name: FreeJobsOfWorker :execrows
+UPDATE rehearsal_jobs j SET free_at = now(), leased_by = '' WHERE j.leased_by = sqlc.arg(worker_id) AND j.leased_by <> '';

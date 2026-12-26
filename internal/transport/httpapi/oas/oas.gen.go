@@ -356,6 +356,9 @@ type ServerInterface interface {
 	// GetRehearsal Read one rehearsal
 	// (GET /api/v1/rehearsals/{id})
 	GetRehearsal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// CancelRehearsal Stop a rehearsal that waits or runs
+	// (POST /api/v1/rehearsals/{id}/cancel)
+	CancelRehearsal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetReport Read the report of a finished rehearsal
 	// (GET /api/v1/rehearsals/{id}/report)
 	GetReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -382,6 +385,12 @@ func (_ Unimplemented) CreateRehearsal(w http.ResponseWriter, r *http.Request) {
 // GetRehearsal Read one rehearsal
 // (GET /api/v1/rehearsals/{id})
 func (_ Unimplemented) GetRehearsal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CancelRehearsal Stop a rehearsal that waits or runs
+// (POST /api/v1/rehearsals/{id}/cancel)
+func (_ Unimplemented) CancelRehearsal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -483,6 +492,32 @@ func (siw *ServerInterfaceWrapper) GetRehearsal(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetRehearsal(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CancelRehearsal operation middleware
+func (siw *ServerInterfaceWrapper) CancelRehearsal(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelRehearsal(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -659,6 +694,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/api/v1/rehearsals/{id}", wrapper.GetRehearsal)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/rehearsals/{id}/cancel", wrapper.CancelRehearsal)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/rehearsals/{id}/report", wrapper.GetReport)
 	})
 
@@ -784,6 +822,45 @@ func (response GetRehearsaldefaultApplicationProblemPlusJSONResponse) VisitGetRe
 	return err
 }
 
+type CancelRehearsalRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type CancelRehearsalResponseObject interface {
+	VisitCancelRehearsalResponse(w http.ResponseWriter) error
+}
+
+type CancelRehearsal200JSONResponse Rehearsal
+
+func (response CancelRehearsal200JSONResponse) VisitCancelRehearsalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelRehearsaldefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CancelRehearsaldefaultApplicationProblemPlusJSONResponse) VisitCancelRehearsalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetReportRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -872,6 +949,9 @@ type StrictServerInterface interface {
 	// GetRehearsal Read one rehearsal
 	// (GET /api/v1/rehearsals/{id})
 	GetRehearsal(ctx context.Context, request GetRehearsalRequestObject) (GetRehearsalResponseObject, error)
+	// CancelRehearsal Stop a rehearsal that waits or runs
+	// (POST /api/v1/rehearsals/{id}/cancel)
+	CancelRehearsal(ctx context.Context, request CancelRehearsalRequestObject) (CancelRehearsalResponseObject, error)
 	// GetReport Read the report of a finished rehearsal
 	// (GET /api/v1/rehearsals/{id}/report)
 	GetReport(ctx context.Context, request GetReportRequestObject) (GetReportResponseObject, error)
@@ -998,6 +1078,32 @@ func (sh *strictHandler) GetRehearsal(w http.ResponseWriter, r *http.Request, id
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetRehearsalResponseObject); ok {
 		if err := validResponse.VisitGetRehearsalResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CancelRehearsal operation middleware
+func (sh *strictHandler) CancelRehearsal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request CancelRehearsalRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CancelRehearsal(ctx, request.(CancelRehearsalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelRehearsal")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CancelRehearsalResponseObject); ok {
+		if err := validResponse.VisitCancelRehearsalResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

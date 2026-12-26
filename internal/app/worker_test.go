@@ -35,6 +35,8 @@ func (q *fakeQueue) Claim(_ context.Context, worker string, _ time.Duration) (*a
 	return job, nil
 }
 
+func (q *fakeQueue) Recover(context.Context, string) error { return nil }
+
 func (q *fakeQueue) Extend(context.Context, app.Job, time.Duration) error { return q.extend }
 
 func (q *fakeQueue) Release(_ context.Context, _ app.Job, attempts int, delay time.Duration) error {
@@ -51,11 +53,14 @@ func (q *fakeQueue) Fail(_ context.Context, _ app.Job, problem string) error {
 
 type fakeRehearser struct {
 	ready error
+	clean error
 	takes time.Duration
 	err   error
 }
 
 func (r fakeRehearser) Ready(context.Context) error { return r.ready }
+
+func (r fakeRehearser) Clean(context.Context) error { return r.clean }
 
 func (r fakeRehearser) Rehearse(ctx context.Context, _ rehearsal.Spec, _ func(string)) (rehearsal.Report, error) {
 	select {
@@ -76,13 +81,14 @@ func TestWorker(t *testing.T) {
 		"nothing to do":      {fakeQueue{}, fakeRehearser{}, nil},
 		"finishes":           {fakeQueue{attempt: 1}, fakeRehearser{takes: time.Minute}, []string{"finished risky"}},
 		"docker is missing":  {fakeQueue{attempt: 1}, fakeRehearser{ready: broken}, nil},
+		"cannot clean up":    {fakeQueue{attempt: 1}, fakeRehearser{clean: broken}, nil},
 		"bad schema":         {fakeQueue{attempt: 1}, fakeRehearser{err: &rehearsal.UnusableError{Text: "Bad schema."}}, []string{"failed: Bad schema."}},
 		"first problem":      {fakeQueue{attempt: 1}, fakeRehearser{err: broken}, []string{"released after 1 attempts, for 10s"}},
 		"second problem":     {fakeQueue{attempt: 2}, fakeRehearser{err: broken}, []string{"released after 2 attempts, for 20s"}},
 		"third problem":      {fakeQueue{attempt: 3}, fakeRehearser{err: broken}, []string{"failed: Something went wrong on our side, 3 times in a row."}},
 		"crashed too often":  {fakeQueue{attempt: 4}, fakeRehearser{}, []string{"failed: The worker stopped unexpectedly, several times. Try fewer rows."}},
 		"takes too long":     {fakeQueue{attempt: 1}, fakeRehearser{takes: 2 * time.Hour}, []string{"failed: The rehearsal was stopped after 20m0s. Try fewer rows."}},
-		"taken over":         {fakeQueue{attempt: 1, extend: app.ErrJobGone}, fakeRehearser{takes: time.Minute}, nil},
+		"cancelled":          {fakeQueue{attempt: 1, extend: app.ErrJobGone}, fakeRehearser{takes: time.Minute}, nil},
 		"cannot reach queue": {fakeQueue{attempt: 1, extend: broken}, fakeRehearser{takes: time.Minute}, nil},
 		// Being stopped does not count as an attempt.
 		"is stopped": {fakeQueue{attempt: 2}, fakeRehearser{takes: 19 * time.Minute}, []string{"released after 1 attempts, for 0s"}},
