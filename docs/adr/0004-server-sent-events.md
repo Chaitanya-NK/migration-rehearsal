@@ -8,7 +8,7 @@ The console shows a run as it happens. Data only flows from the server to the br
 
 ## Decision
 
-Use Server-Sent Events, backed by rows in `run_events`. The event ID lets a browser resume after a dropped connection.
+Use Server-Sent Events, backed by rows in `rehearsal_events`. The event ID lets a browser resume after a dropped connection.
 
 ## Consequences
 

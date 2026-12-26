@@ -46,7 +46,11 @@ func rehearse(ctx context.Context, args []string, out io.Writer) error {
 		done, err := pipeline.Run(ctx, pipeline.Input{
 			AdminURL: box.AdminURL, MigratorURL: box.MigratorURL, Schema: string(schema), Statements: statements,
 			Rows: *rows, TrafficRate: *rate, OneTransaction: *one,
-			Say: func(line string) { _, _ = fmt.Fprintln(out, "  "+line) },
+			On: func(e pipeline.Event) {
+				if e.Text != "" {
+					_, _ = fmt.Fprintln(out, "  "+e.Text)
+				}
+			},
 		})
 		if err != nil {
 			return err

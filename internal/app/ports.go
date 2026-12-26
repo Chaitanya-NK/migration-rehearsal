@@ -40,6 +40,10 @@ type RehearsalStore interface {
 	Cancel(ctx context.Context, id string) (bool, error)
 	// Report returns nil when there is no report.
 	Report(ctx context.Context, id string) (*rehearsal.Report, error)
+	// Status is empty when there is no such rehearsal.
+	Status(ctx context.Context, id string) (rehearsal.Status, error)
+	// Events returns those with an ID above after, in order.
+	Events(ctx context.Context, id string, after int64) ([]rehearsal.Event, error)
 }
 
 // Job is a rehearsal that a worker has taken.
@@ -64,6 +68,8 @@ type JobQueue interface {
 	Extend(ctx context.Context, job Job, lease time.Duration) error
 	// Release puts the job back, for any worker to take after the delay.
 	Release(ctx context.Context, job Job, attempts int, delay time.Duration) error
+	// Append saves an event, for others to follow.
+	Append(ctx context.Context, job Job, event rehearsal.Event) error
 	Finish(ctx context.Context, job Job, report rehearsal.Report) error
 	// Fail ends the rehearsal without a report. The problem is shown to the user.
 	Fail(ctx context.Context, job Job, problem string) error
@@ -75,6 +81,6 @@ type Rehearser interface {
 	// Clean removes the sandboxes that this worker left behind when it crashed.
 	Clean(ctx context.Context) error
 	// Rehearse returns a rehearsal.UnusableError if trying again makes no sense.
-	// Say receives one line at a time about what is going on.
-	Rehearse(ctx context.Context, spec rehearsal.Spec, say func(line string)) (rehearsal.Report, error)
+	// On receives everything that happens. It can be called by two goroutines at once.
+	Rehearse(ctx context.Context, spec rehearsal.Spec, on func(rehearsal.Event)) (rehearsal.Report, error)
 }

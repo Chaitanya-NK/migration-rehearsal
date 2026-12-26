@@ -95,6 +95,34 @@ paths:
               schema: { $ref: "#/components/schemas/Rehearsal" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/v1/rehearsals/{id}/events:
+    get:
+      operationId: watchRehearsal
+      summary: Follow a rehearsal live
+      description: |
+        A stream of server-sent events. Every message has a RehearsalEvent as its data. The last message has the type
+        "end" and a RehearsalEnd as its data. Close the connection then, because a browser would connect again.
+      tags: [rehearsals]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: Last-Event-ID
+          in: header
+          description: Continue after this event. Browsers send it when they connect again.
+          schema: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: Everything that has happened so far, and then everything new
+          content:
+            text/event-stream:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/RehearsalEvent"
+                  - $ref: "#/components/schemas/RehearsalEnd"
+        default:
+          $ref: "#/components/responses/Problem"
   /api/v1/rehearsals/{id}/report:
     get:
       operationId: getReport
@@ -196,6 +224,43 @@ components:
             schemaSql: { type: string }
             migrationSql: { type: string }
             settings: { $ref: "#/components/schemas/RehearsalSettings" }
+    RehearsalStage:
+      type: string
+      enum: [sandbox, data, baseline, migration, recovery]
+    RehearsalEvent:
+      type: object
+      required: [id, at, stage, text]
+      properties:
+        id: { type: integer, format: int64 }
+        at: { type: string, format: date-time }
+        stage: { $ref: "#/components/schemas/RehearsalStage" }
+        text: { type: string, description: A line for the log. Empty if the event is only about traffic. }
+        traffic: { $ref: "#/components/schemas/TrafficSecond" }
+    TrafficSecond:
+      type: object
+      description: The requests of the last second
+      required: [answered, failed, slowestMs, stuck]
+      properties:
+        answered: { type: integer }
+        failed: { type: integer }
+        slowestMs: { type: number, format: double }
+        stuck:
+          type: array
+          description: Requests that have been waiting for more than 100 ms
+          items: { $ref: "#/components/schemas/StuckRequests" }
+    StuckRequests:
+      type: object
+      required: [kind, table, requests, longestMs]
+      properties:
+        kind: { type: string, enum: [read, write] }
+        table: { type: string }
+        requests: { type: integer }
+        longestMs: { type: number, format: double }
+    RehearsalEnd:
+      type: object
+      required: [status]
+      properties:
+        status: { $ref: "#/components/schemas/RehearsalStatus" }
     Verdict:
       type: string
       enum: [safe, risky, dangerous]

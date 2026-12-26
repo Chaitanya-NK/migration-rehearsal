@@ -44,7 +44,7 @@ func (r Rehearser) Ready(ctx context.Context) error {
 }
 
 // Rehearse runs the whole rehearsal, and always removes the sandbox.
-func (r Rehearser) Rehearse(ctx context.Context, spec rehearsal.Spec, say func(string)) (_ rehearsal.Report, err error) {
+func (r Rehearser) Rehearse(ctx context.Context, spec rehearsal.Spec, on func(rehearsal.Event)) (_ rehearsal.Report, err error) {
 	statements, err := runner.Split(spec.MigrationSQL)
 	if err != nil {
 		return rehearsal.Report{}, &rehearsal.UnusableError{Text: "The migration cannot be read: " + err.Error()}
@@ -52,7 +52,9 @@ func (r Rehearser) Rehearse(ctx context.Context, spec rehearsal.Spec, say func(s
 	opts := docker.DefaultOptions()
 	opts.Owner = r.owner
 	opts.PostgresVersion = spec.Settings.PostgresVersion
-	say(fmt.Sprintf("Starting PostgreSQL %d in a sandbox.", opts.PostgresVersion))
+	on(rehearsal.Event{
+		At: time.Now(), Stage: rehearsal.StageSandbox, Text: fmt.Sprintf("Starting PostgreSQL %d in a sandbox.", opts.PostgresVersion),
+	})
 	box, err := docker.Start(ctx, r.engine, opts)
 	if err != nil {
 		return rehearsal.Report{}, fmt.Errorf("start the sandbox: %w", err)
@@ -62,7 +64,7 @@ func (r Rehearser) Rehearse(ctx context.Context, spec rehearsal.Spec, say func(s
 	out, err := pipeline.Run(ctx, pipeline.Input{
 		AdminURL: box.AdminURL, MigratorURL: box.MigratorURL, Schema: spec.SchemaSQL, Statements: statements,
 		Rows: spec.Settings.Rows, TrafficRate: spec.Settings.TrafficRate, OneTransaction: spec.Settings.OneTransaction,
-		Say: say,
+		On: func(e pipeline.Event) { on(toEvent(e)) },
 	})
 	var bad *pipeline.InputError
 	if errors.As(err, &bad) {
@@ -72,6 +74,23 @@ func (r Rehearser) Rehearse(ctx context.Context, spec rehearsal.Spec, say func(s
 		return rehearsal.Report{}, fmt.Errorf("rehearse: %w", err)
 	}
 	return toReport(out), nil
+}
+
+func toEvent(e pipeline.Event) rehearsal.Event {
+	out := rehearsal.Event{At: time.Now(), Stage: rehearsal.Stage(e.Stage), Text: e.Text}
+	if e.Traffic == nil {
+		return out
+	}
+	out.Traffic = &rehearsal.Traffic{
+		Answered: e.Traffic.Finished - e.Traffic.Failed, Failed: e.Traffic.Failed, SlowestMs: ms(e.Traffic.Slowest),
+		Stuck: make([]rehearsal.Stuck, 0, len(e.Traffic.Stuck)),
+	}
+	for _, s := range e.Traffic.Stuck {
+		out.Traffic.Stuck = append(out.Traffic.Stuck, rehearsal.Stuck{
+			Kind: string(s.Kind), Table: s.Table, Requests: s.Requests, LongestMs: ms(s.Longest),
+		})
+	}
+	return out
 }
 
 func toReport(out pipeline.Outcome) rehearsal.Report {

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
@@ -15,7 +16,10 @@ import (
 )
 
 // fakeRehearsals keeps rehearsals in memory, oldest first.
-type fakeRehearsals struct{ saved []rehearsal.Rehearsal }
+type fakeRehearsals struct {
+	saved  []rehearsal.Rehearsal
+	events []rehearsal.Event
+}
 
 func (f *fakeRehearsals) Create(_ context.Context, r rehearsal.Rehearsal) error {
 	f.saved = append(f.saved, r)
@@ -49,6 +53,19 @@ func (f *fakeRehearsals) Cancel(_ context.Context, id string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+func (f *fakeRehearsals) Status(_ context.Context, id string) (rehearsal.Status, error) {
+	for _, r := range f.saved {
+		if r.ID == id {
+			return r.Status, nil
+		}
+	}
+	return "", nil
+}
+
+func (f *fakeRehearsals) Events(_ context.Context, _ string, after int64) ([]rehearsal.Event, error) {
+	return f.events[after:], nil // event n is at position n-1
 }
 
 func (f *fakeRehearsals) Report(context.Context, string) (*rehearsal.Report, error) {
@@ -155,4 +172,43 @@ func TestCancelRehearsal(t *testing.T) {
 			t.Errorf("Cancel(%s) = %v, want %s", id, err, code)
 		}
 	}
+}
+
+func TestWatchRehearsal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		uc, store := newRehearsals()
+		r, err := uc.Create(t.Context(), spec("DROP TABLE a"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		store.events = []rehearsal.Event{{ID: 1}, {ID: 2}}
+		looks := 0
+		var got []int64
+		status, err := uc.Watch(t.Context(), r.ID, 1, func(events []rehearsal.Event) error {
+			for _, e := range events {
+				got = append(got, e.ID)
+			}
+			switch looks++; looks {
+			case 2:
+				store.events = append(store.events, rehearsal.Event{ID: 3})
+			case 4: // the last event and the end come together
+				store.events = append(store.events, rehearsal.Event{ID: 4})
+				store.saved[0].Status = rehearsal.Finished
+			}
+			return nil
+		})
+		if err != nil || status != rehearsal.Finished || looks != 5 || !slices.Equal(got, []int64{2, 3, 4}) {
+			t.Errorf("Watch() = %s, %v after %d looks, with events %v", status, err, looks, got)
+		}
+
+		if _, err := uc.Watch(t.Context(), "nope", 0, nil); apperr.From(err).Code != "rehearsal_not_found" {
+			t.Errorf("Watch(nope) = %v", err)
+		}
+		store.saved[0].Status = rehearsal.Running
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		if _, err := uc.Watch(ctx, r.ID, 4, func([]rehearsal.Event) error { return nil }); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Watch() = %v, want it to end with the context", err)
+		}
+	})
 }

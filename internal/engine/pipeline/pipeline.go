@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
@@ -23,8 +24,27 @@ type Input struct {
 	Rows           int64
 	TrafficRate    int
 	OneTransaction bool
-	// Say receives one line at a time about what is going on.
-	Say func(line string)
+	// On receives everything that happens. It must return quickly, and it can be
+	// called by two goroutines at once.
+	On func(Event)
+}
+
+// Stage is a part of the rehearsal.
+type Stage string
+
+// The stages, in order.
+const (
+	StageData      Stage = "data"
+	StageBaseline  Stage = "baseline"
+	StageMigration Stage = "migration"
+	StageRecovery  Stage = "recovery"
+)
+
+// Event has a line of text, or a report about the traffic of the last second.
+type Event struct {
+	Stage   Stage
+	Text    string
+	Traffic *traffic.Status
 }
 
 // Outcome is all that we learned.
@@ -49,6 +69,11 @@ const (
 // Run rehearses a migration. A migration that fails is a normal outcome.
 func Run(ctx context.Context, in Input) (Outcome, error) {
 	var out Outcome
+	var stage atomic.Value
+	enter := func(s Stage) { stage.Store(s) }
+	say := func(format string, args ...any) {
+		in.On(Event{Stage: stage.Load().(Stage), Text: fmt.Sprintf(format, args...)}) //nolint:forcetypeassert // enter stores nothing else
+	}
 	// Until the traffic runs, a failure comes from the schema, unless we were stopped.
 	blame := func(err error) error {
 		if ctx.Err() != nil {
@@ -57,7 +82,8 @@ func Run(ctx context.Context, in Input) (Outcome, error) {
 		return &InputError{err}
 	}
 
-	in.Say("Loading the schema.")
+	enter(StageData)
+	say("Loading the schema.")
 	// The migrator loads the schema, so it owns the tables and may change them.
 	if err := seed.LoadSchema(ctx, in.MigratorURL, in.Schema); err != nil {
 		return out, blame(err)
@@ -66,7 +92,7 @@ func Run(ctx context.Context, in Input) (Outcome, error) {
 	out.Tables, err = seed.Run(ctx, in.AdminURL, seed.Options{
 		Rows: in.Rows,
 		Progress: func(table string, done, total int64) {
-			in.Say(fmt.Sprintf("Filling %s: %d of %d rows.", table, done, total))
+			say("Filling %s: %d of %d rows.", table, done, total)
 		},
 	})
 	if err != nil {
@@ -74,7 +100,7 @@ func Run(ctx context.Context, in Input) (Outcome, error) {
 	}
 	for _, t := range out.Tables {
 		if t.Rows < in.Rows {
-			in.Say(fmt.Sprintf("%s has only %d rows, because its keys allow no more.", t.Table, t.Rows))
+			say("%s has only %d rows, because its keys allow no more.", t.Table, t.Rows)
 		}
 	}
 
@@ -86,23 +112,54 @@ func Run(ctx context.Context, in Input) (Outcome, error) {
 	}
 	samples := sync.OnceValue(func() []traffic.Sample { return load.Stop(grace) })
 	defer samples()
-	in.Say(fmt.Sprintf("Sending %d requests per second.", in.TrafficRate))
+	enter(StageBaseline)
+	say("Sending %d requests per second.", in.TrafficRate)
+	stopReporting := every(time.Second, func() {
+		status := load.Status()
+		in.On(Event{Stage: stage.Load().(Stage), Traffic: &status}) //nolint:forcetypeassert // see say
+	})
+	defer stopReporting()
 	if err := pause(ctx, calm); err != nil {
 		return out, err
 	}
+	enter(StageMigration)
 	out.Migration, err = runner.Run(ctx, runner.Options{
 		MigratorURL: in.MigratorURL, AdminURL: in.AdminURL, Statements: in.Statements, OneTransaction: in.OneTransaction,
-		OnStep: func(s runner.Statement) { in.Say("Running " + OneLine(s.SQL)) },
+		OnStep: func(s runner.Statement) { say("Running %s", OneLine(s.SQL)) },
 	})
 	if err != nil {
 		return out, fmt.Errorf("run the migration: %w", err)
 	}
-	in.Say("The migration has ended. Watching the traffic a little longer.")
+	enter(StageRecovery)
+	say("The migration has ended. Watching the traffic a little longer.")
 	if err := pause(ctx, calm); err != nil {
 		return out, err
 	}
+	stopReporting()
 	out.Report = verdict.Judge(out.Migration, load.Started(), samples())
 	return out, nil
+}
+
+// every calls f again and again, until the function that it returns is called.
+func every(d time.Duration, f func()) (stop func()) {
+	done := make(chan struct{})
+	var running sync.WaitGroup
+	running.Go(func() {
+		tick := time.NewTicker(d)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				f()
+			}
+		}
+	})
+	return sync.OnceFunc(func() {
+		close(done)
+		running.Wait()
+	})
 }
 
 func pause(ctx context.Context, d time.Duration) error {
