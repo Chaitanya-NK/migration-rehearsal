@@ -46,8 +46,7 @@ func (r Rehearser) Ready(ctx context.Context) error {
 
 // Rehearse runs the whole rehearsal, and always removes the sandbox.
 func (r Rehearser) Rehearse(ctx context.Context, spec rehearsal.Spec, on func(rehearsal.Event)) (_ rehearsal.Report, err error) {
-	statements, err := runner.Split(spec.MigrationSQL)
-	if err != nil {
+	if _, err := runner.Split(spec.MigrationSQL); err != nil { // before we start a sandbox for nothing
 		return rehearsal.Report{}, &rehearsal.UnusableError{Text: "The migration cannot be read: " + err.Error()}
 	}
 	opts := docker.DefaultOptions()
@@ -63,7 +62,7 @@ func (r Rehearser) Rehearse(ctx context.Context, spec rehearsal.Spec, on func(re
 	defer func() { err = errors.Join(err, box.Close(ctx)) }()
 
 	out, err := pipeline.Run(ctx, pipeline.Input{
-		AdminURL: box.AdminURL, MigratorURL: box.MigratorURL, Schema: spec.SchemaSQL, Statements: statements,
+		AdminURL: box.AdminURL, MigratorURL: box.MigratorURL, Schema: spec.SchemaSQL, Migration: spec.MigrationSQL,
 		Rows: spec.Settings.Rows, TrafficRate: spec.Settings.TrafficRate, OneTransaction: spec.Settings.OneTransaction,
 		On: func(e pipeline.Event) { on(toEvent(e)) },
 	})

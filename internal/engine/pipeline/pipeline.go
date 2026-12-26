@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/rewrite"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/seed"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/traffic"
@@ -20,7 +21,7 @@ type Input struct {
 	AdminURL       string // a superuser, for our own work
 	MigratorURL    string // for the schema, the traffic and the migration
 	Schema         string
-	Statements     []runner.Statement
+	Migration      string // the whole file
 	Rows           int64
 	TrafficRate    int
 	OneTransaction bool
@@ -52,6 +53,7 @@ type Outcome struct {
 	Tables    []seed.Result
 	Migration runner.Result
 	Report    verdict.Report
+	Safer     rewrite.Plan // empty if the migration is safe, or fails
 }
 
 // InputError means that we cannot rehearse this schema, and that trying again
@@ -82,13 +84,20 @@ func Run(ctx context.Context, in Input) (Outcome, error) {
 		return &InputError{err}
 	}
 
+	statements, err := runner.Split(in.Migration)
+	if err != nil {
+		return out, &InputError{fmt.Errorf("read the migration: %w", err)}
+	}
 	enter(StageData)
 	say("Loading the schema.")
 	// The migrator loads the schema, so it owns the tables and may change them.
 	if err := seed.LoadSchema(ctx, in.MigratorURL, in.Schema); err != nil {
 		return out, blame(err)
 	}
-	var err error
+	facts, err := rewrite.ReadFacts(ctx, in.AdminURL)
+	if err != nil {
+		return out, blame(err)
+	}
 	out.Tables, err = seed.Run(ctx, in.AdminURL, seed.Options{
 		Rows: in.Rows,
 		Progress: func(table string, done, total int64) {
@@ -124,7 +133,7 @@ func Run(ctx context.Context, in Input) (Outcome, error) {
 	}
 	enter(StageMigration)
 	out.Migration, err = runner.Run(ctx, runner.Options{
-		MigratorURL: in.MigratorURL, AdminURL: in.AdminURL, Statements: in.Statements, OneTransaction: in.OneTransaction,
+		MigratorURL: in.MigratorURL, AdminURL: in.AdminURL, Statements: statements, OneTransaction: in.OneTransaction,
 		OnStep: func(s runner.Statement) { say("Running %s", OneLine(s.SQL)) },
 	})
 	if err != nil {
@@ -137,6 +146,12 @@ func Run(ctx context.Context, in Input) (Outcome, error) {
 	}
 	stopReporting()
 	out.Report = verdict.Judge(out.Migration, load.Started(), samples())
+	if out.Migration.Problem == "" && out.Report.Level > verdict.Note {
+		out.Safer, err = rewrite.Safer(in.Migration, out.Migration.Steps, facts)
+		if err != nil { // PostgreSQL accepted something that our parser does not know
+			out.Safer.Advice = []rewrite.Note{{Text: "We cannot suggest a safer version, because we cannot " + err.Error() + "."}}
+		}
+	}
 	return out, nil
 }
 
