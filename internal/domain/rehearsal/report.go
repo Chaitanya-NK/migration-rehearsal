@@ -20,6 +20,15 @@ type Report struct {
 	Tables     []TableReport     `json:"tables"`
 }
 
+// LongestWaitMs is the slowest request during the migration.
+func (r Report) LongestWaitMs() float64 {
+	longest := 0.0
+	for _, q := range r.Requests {
+		longest = max(longest, q.SlowestMs)
+	}
+	return longest
+}
+
 // Finding is one reason for the verdict. Its level is a verdict or "note".
 type Finding struct {
 	Level     string `json:"level"`

@@ -14,7 +14,8 @@ import {
   SidebarItem,
   SidebarSection,
 } from "@rehearsal/ui";
-import { Outlet, useLocation, useNavigate } from "react-router";
+import { Outlet, ScrollRestoration, useLocation, useNavigate } from "react-router";
+import { PageTransition } from "./page-transition";
 
 function Brand() {
   return (
@@ -54,7 +55,7 @@ function Navigation({ onNavigate, className }: { onNavigate?: () => void; classN
           label="Rehearsals"
           href="/"
           icon={<PlayCircleIcon />}
-          active={pathname === "/"}
+          active={pathname === "/" || pathname.startsWith("/rehearsals")}
         />
         <SidebarItem
           label="Projects"
@@ -105,8 +106,12 @@ export function Shell() {
         </SheetContent>
       </Sheet>
       <main id="main" tabIndex={-1} className="min-w-0 flex-1 p-4 outline-none md:p-8">
-        <Outlet />
+        <PageTransition>
+          <Outlet />
+        </PageTransition>
       </main>
+      {/* A new page starts at the top, and the back button returns to the old place. */}
+      <ScrollRestoration getKey={({ pathname }) => pathname} />
     </div>
   );
 }

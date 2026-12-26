@@ -44,14 +44,17 @@ func (s server) CancelRehearsal(ctx context.Context, req oas.CancelRehearsalRequ
 
 // ListRehearsals implements GET /api/v1/rehearsals.
 func (s server) ListRehearsals(ctx context.Context, req oas.ListRehearsalsRequestObject) (oas.ListRehearsalsResponseObject, error) {
-	before, limit := "", 0 // zero means the default
+	var filter rehearsal.Filter
+	limit := 0 // zero means the default
 	if req.Params.Before != nil {
-		before = req.Params.Before.String()
+		filter.Before = req.Params.Before.String()
 	}
-	if req.Params.Limit != nil {
-		limit = *req.Params.Limit
+	if req.Params.Verdict != nil {
+		filter.Verdict = rehearsal.Verdict(*req.Params.Verdict)
 	}
-	page, err := s.deps.Rehearsals.List(ctx, before, limit)
+	set(&filter.Search, req.Params.Search)
+	set(&limit, req.Params.Limit)
+	page, err := s.deps.Rehearsals.List(ctx, filter, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +62,7 @@ func (s server) ListRehearsals(ctx context.Context, req oas.ListRehearsalsReques
 	for _, r := range page.Items {
 		out.Items = append(out.Items, oas.RehearsalSummary{
 			Id: uuid.MustParse(r.ID), Name: r.Name, Status: oas.RehearsalStatus(r.Status), Verdict: optional(oas.Verdict(r.Verdict)),
-			CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
+			LongestWaitMs: r.LongestWaitMs, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 		})
 	}
 	if page.Next != "" {
@@ -67,6 +70,18 @@ func (s server) ListRehearsals(ctx context.Context, req oas.ListRehearsalsReques
 		out.Next = &next
 	}
 	return out, nil
+}
+
+// GetRehearsalStats implements GET /api/v1/rehearsal-stats.
+func (s server) GetRehearsalStats(ctx context.Context, _ oas.GetRehearsalStatsRequestObject) (oas.GetRehearsalStatsResponseObject, error) {
+	stats, err := s.deps.Rehearsals.Stats(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return oas.GetRehearsalStats200JSONResponse{
+		Total: stats.Total, Dangerous: stats.Dangerous, LongestWaitMs: stats.LongestWaitMs, LongestWaitName: stats.LongestWaitName,
+		MedianMs: float64(stats.MedianTime.Milliseconds()), PerDay: stats.PerDay,
+	}, nil
 }
 
 // GetReport implements GET /api/v1/rehearsals/{id}/report.
@@ -125,7 +140,7 @@ func set[T any](target, value *T) {
 func toRehearsal(r rehearsal.Rehearsal) oas.Rehearsal {
 	return oas.Rehearsal{
 		Id: uuid.MustParse(r.ID), Name: r.Name, Status: oas.RehearsalStatus(r.Status), Verdict: optional(oas.Verdict(r.Verdict)),
-		Problem: optional(r.Problem), CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
+		Problem: optional(r.Problem), LongestWaitMs: r.LongestWaitMs, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 		SchemaSql: r.SchemaSQL, MigrationSql: r.MigrationSQL,
 		Settings: oas.RehearsalSettings{
 			PostgresVersion: &r.Settings.PostgresVersion, Rows: &r.Settings.Rows,

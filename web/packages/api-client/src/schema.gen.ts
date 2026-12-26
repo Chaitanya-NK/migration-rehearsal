@@ -39,6 +39,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rehearsal-stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sum up the last 30 days */
+        get: operations["getRehearsalStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rehearsals/{id}": {
         parameters: {
             query?: never;
@@ -177,6 +194,11 @@ export interface components {
             name: string;
             status: components["schemas"]["RehearsalStatus"];
             verdict?: components["schemas"]["Verdict"];
+            /**
+             * Format: double
+             * @description The slowest request during the migration. 0 until the report is there, or if the migration met no request.
+             */
+            longestWaitMs: number;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -190,6 +212,21 @@ export interface components {
             schemaSql: string;
             migrationSql: string;
             settings: components["schemas"]["RehearsalSettings"];
+        };
+        RehearsalStats: {
+            total: number;
+            dangerous: number;
+            /** Format: double */
+            longestWaitMs: number;
+            /** @description The rehearsal with the longest wait */
+            longestWaitName: string;
+            /**
+             * Format: double
+             * @description From the start of a rehearsal to its report
+             */
+            medianMs: number;
+            /** @description The rehearsals of each day. The last one is today. */
+            perDay: number[];
         };
         /** @enum {string} */
         RehearsalStage: "sandbox" | "data" | "baseline" | "migration" | "recovery";
@@ -363,6 +400,9 @@ export interface operations {
                 before?: string;
                 /** @description How many to return, at most 100 */
                 limit?: number;
+                /** @description A part of the name, in upper or lower case */
+                search?: string;
+                verdict?: components["schemas"]["Verdict"];
             };
             header?: never;
             path?: never;
@@ -402,6 +442,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Rehearsal"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRehearsalStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The numbers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RehearsalStats"];
                 };
             };
             default: components["responses"]["Problem"];
