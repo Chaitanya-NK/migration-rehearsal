@@ -20,6 +20,7 @@ import (
 const usage = `Usage: rehearse <command>
 
 Commands:
+  sandbox   Start a throwaway PostgreSQL to explore, until you press Ctrl+C
   status    Show whether the service is working
   version   Print the version of this program
 
@@ -37,6 +38,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	case "version":
 		_, err := fmt.Fprintln(out, buildinfo.Version)
 		return err
+	case "sandbox":
+		return sandbox(ctx, out)
 	case "status":
 		return status(ctx, args[1:], out)
 	case "help", "-h", "--help":
