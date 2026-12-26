@@ -1,6 +1,6 @@
 import type { SystemStatus } from "@rehearsal/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { SystemPage } from "./system-page";
 
@@ -57,4 +57,19 @@ test("says which part is down", async () => {
 test("explains that the API cannot be reached", async () => {
   renderWith(() => Promise.reject(new TypeError("Failed to fetch")));
   expect(await screen.findByText("The API is not answering")).toBeTruthy();
+});
+
+test("covers the results while a manual check runs", async () => {
+  renderWith(() => Promise.resolve(Response.json(healthy)));
+  const button = screen.getByRole<HTMLButtonElement>("button", { name: "Check now" });
+  await screen.findByText("Everything is working");
+  expect(screen.queryByLabelText("Checking")).toBeNull();
+
+  fireEvent.click(button);
+  expect(screen.getByLabelText("Checking")).toBeTruthy();
+  expect(button.disabled).toBe(true);
+
+  await waitFor(() => expect(button.disabled).toBe(false), { timeout: 2_000 });
+  expect(screen.queryByLabelText("Checking")).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(2);
 });
