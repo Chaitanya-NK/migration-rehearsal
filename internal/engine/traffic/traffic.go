@@ -101,6 +101,9 @@ func Start(ctx context.Context, url string, opts Options) (*Run, error) {
 	return r, nil
 }
 
+// Started returns the moment from which Sample.At counts.
+func (r *Run) Started() time.Time { return r.start }
+
 // send starts requests on a fixed schedule, whether or not earlier ones have
 // been answered. Real customers do not wait for each other either. If we waited,
 // one stuck request would hide all those that should have come after it.

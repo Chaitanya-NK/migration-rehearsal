@@ -1,0 +1,211 @@
+// Package verdict decides whether a migration is safe, and explains why.
+package verdict
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/traffic"
+)
+
+// Level says how bad something is.
+type Level int
+
+// The levels, from harmless to bad. A Note is advice, and leaves the verdict Safe.
+const (
+	Safe Level = iota
+	Note
+	Risky
+	Dangerous
+)
+
+func (l Level) String() string { return [...]string{"SAFE", "NOTE", "RISKY", "DANGEROUS"}[l] }
+
+// Finding is one reason for the verdict.
+type Finding struct {
+	Level Level
+	Step  int // index in Result.Steps, or -1 if it is about the whole migration
+	Text  string
+}
+
+// Impact is what the users of one operation noticed.
+type Impact struct {
+	traffic.Operation
+	Before traffic.Stats
+	During traffic.Stats // Requests is 0 if the migration was too quick to meet any
+	Broken int           // requests that failed since the migration started
+}
+
+// Report is the answer to "can I run this in production?".
+type Report struct {
+	Level    Level
+	Findings []Finding // the worst first
+	Impact   []Impact
+}
+
+const (
+	many       = 1000                   // rows that make a step slow on a big table
+	annoying   = 200 * time.Millisecond // people notice
+	unbearable = time.Second            // people leave
+)
+
+// Judge looks at the migration, and at the traffic that ran at the same time.
+func Judge(result runner.Result, trafficStarted time.Time, samples []traffic.Sample) Report {
+	var report Report
+	if result.Problem != "" {
+		report.add(Dangerous, -1, "The migration fails: %s", result.Problem)
+	}
+	report.judgeLocks(result.Steps)
+	report.judgeChanges(result.Steps)
+	report.judgeTraffic(samples, result.Start.Sub(trafficStarted), result.Took)
+
+	slices.SortStableFunc(report.Findings, func(a, b Finding) int { return int(b.Level - a.Level) })
+	if len(report.Findings) > 0 && report.Findings[0].Level > Note {
+		report.Level = report.Findings[0].Level
+	}
+	return report
+}
+
+func (r *Report) add(level Level, step int, format string, args ...any) {
+	r.Findings = append(r.Findings, Finding{level, step, fmt.Sprintf(format, args...)})
+}
+
+// judgeLocks looks for locks that stop others. A short one is fine, unless it
+// lasts while the migration works through many rows. Then its length depends on
+// the size of the table, and the rehearsal may be much kinder than production.
+func (r *Report) judgeLocks(steps []runner.Step) {
+	patient := -1 // a step that could wait for its lock forever
+	for i, step := range steps {
+		for _, lock := range step.Locks {
+			if !lock.Mode.BlocksWrites() {
+				continue
+			}
+			if !step.LockTimeout && patient < 0 {
+				patient = i
+			}
+			stops := "writes to " + lock.Table
+			if lock.Mode.BlocksReads() {
+				stops = "reads and writes on " + lock.Table
+			}
+			took := round(lock.For)
+			culprit, table := slowWork(steps, i, step.At+lock.For, lock.Table)
+			switch {
+			case culprit == i:
+				r.add(Dangerous, i, "This stops %s while it goes through the rows of %s. It took %s here, and takes longer as the table grows.",
+					stops, table, took)
+			case culprit > i:
+				r.add(Dangerous, i, "This stops %s until the transaction ends. Meanwhile, line %d goes through the rows of %s. It took %s here, and takes longer as the table grows.",
+					stops, steps[culprit].Line, table, took)
+			case lock.For >= unbearable:
+				r.add(Dangerous, i, "This stops %s for %s.", stops, took)
+			case lock.For >= annoying:
+				r.add(Risky, i, "This stops %s for %s.", stops, took)
+			}
+		}
+	}
+	if patient >= 0 {
+		r.add(Note, patient, "No lock_timeout is set. If a slow query is using the table, this waits for it, and everyone else waits behind this. "+
+			"With SET lock_timeout = '2s' at the top, the migration gives up instead, and you can try again.")
+	}
+}
+
+// slowWork finds the first step from i on that goes through many rows before end.
+// If it does so in several tables, it names the preferred one.
+func slowWork(steps []runner.Step, i int, end time.Duration, preferred string) (step int, table string) {
+	for j := i; j < len(steps) && (j == i || steps[j].At < end); j++ {
+		for _, work := range steps[j].Work {
+			if work.Read >= many && (table == "" || work.Table == preferred) {
+				table = work.Table
+			}
+		}
+		if table != "" {
+			return j, table
+		}
+	}
+	return -1, ""
+}
+
+// judgeChanges looks for rows that stay locked until the end of a transaction.
+func (r *Report) judgeChanges(steps []runner.Step) {
+	for i, step := range steps {
+		var waited time.Duration
+		for _, wait := range step.Waits {
+			if wait.Mode == 0 {
+				waited = max(waited, wait.Longest)
+			}
+		}
+		level := Risky
+		if waited >= unbearable {
+			level = Dangerous
+		}
+		found := false
+		for _, work := range step.Work {
+			if work.Changed < many {
+				continue
+			}
+			found = true
+			text := fmt.Sprintf("This changes %d rows of %s at once. Anyone who wants to change one of them waits until the transaction ends.", work.Changed, work.Table)
+			if waited > 0 {
+				text += fmt.Sprintf(" The longest wait was %s.", round(waited))
+			}
+			r.add(level, i, "%s", text)
+		}
+		if !found && waited >= annoying {
+			r.add(level, i, "Requests waited up to %s for rows that the migration had changed.", round(waited))
+		}
+	}
+}
+
+// judgeTraffic compares the requests before the migration with those after its
+// start. Both start and took count from the start of the traffic.
+func (r *Report) judgeTraffic(samples []traffic.Sample, start, took time.Duration) {
+	var before, during []traffic.Sample
+	var problems []string // the texts of the errors, in order
+	broken := map[string][]string{}
+	failures := map[traffic.Operation]int{}
+	brokenBefore := map[traffic.Operation]bool{}
+	for _, s := range samples {
+		early := s.At+s.Took < start
+		if s.Err != "" && early {
+			brokenBefore[s.Operation] = true
+		}
+		if s.Err != "" && !early && !brokenBefore[s.Operation] {
+			failures[s.Operation]++
+			name := string(s.Kind) + " " + s.Table
+			if broken[s.Err] == nil {
+				problems = append(problems, s.Err)
+			}
+			if !slices.Contains(broken[s.Err], name) {
+				broken[s.Err] = append(broken[s.Err], name)
+			}
+		}
+		switch {
+		case early:
+			before = append(before, s)
+		case s.At < start+took:
+			during = append(during, s)
+		}
+	}
+	for _, problem := range problems {
+		slices.Sort(broken[problem])
+		r.add(Dangerous, -1, "Requests that worked before now fail (%s): %s", strings.Join(broken[problem], ", "), problem)
+	}
+
+	affected := map[traffic.Operation]traffic.Stats{}
+	for _, s := range traffic.Summarize(during) {
+		affected[s.Operation] = s
+	}
+	for _, s := range traffic.Summarize(before) {
+		r.Impact = append(r.Impact, Impact{Operation: s.Operation, Before: s, During: affected[s.Operation], Broken: failures[s.Operation]})
+	}
+}
+
+func round(d time.Duration) time.Duration {
+	if d > time.Second {
+		return d.Round(10 * time.Millisecond)
+	}
+	return d.Round(time.Millisecond)
+}

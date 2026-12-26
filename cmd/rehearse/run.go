@@ -8,11 +8,14 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
+	"text/tabwriter"
 	"time"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/docker"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/traffic"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/verdict"
 )
 
 // calm is how long the traffic runs before and after the migration.
@@ -47,7 +50,8 @@ func rehearse(ctx context.Context, args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		defer load.Stop(0)
+		samples := sync.OnceValue(func() []traffic.Sample { return load.Stop(10 * time.Second) })
+		defer samples()
 		if err := pause(ctx, calm); err != nil {
 			return err
 		}
@@ -62,7 +66,8 @@ func rehearse(ctx context.Context, args []string, out io.Writer) error {
 		if err := pause(ctx, calm); err != nil {
 			return err
 		}
-		return printSteps(out, result)
+		printSteps(out, result)
+		return printReport(out, result, verdict.Judge(result, load.Started(), samples()))
 	})
 }
 
@@ -75,7 +80,7 @@ func pause(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func printSteps(out io.Writer, result runner.Result) error {
+func printSteps(out io.Writer, result runner.Result) {
 	for i, s := range result.Steps {
 		_, _ = fmt.Fprintf(out, "\n%d. %s\n   took %s", i+1, oneLine(s.SQL), round(s.Took))
 		if s.Queued > 0 {
@@ -93,8 +98,34 @@ func printSteps(out io.Writer, result runner.Result) error {
 			_, _ = fmt.Fprintf(out, "   MADE OTHERS WAIT: %d requests on %s, up to %s, for %s\n", w.Requests, w.Table, round(w.Longest), what)
 		}
 	}
-	if result.Problem != "" {
-		return errors.New("the migration failed: " + result.Problem)
+}
+
+// printReport returns an error for a dangerous migration, so that the command
+// fails and a CI job can stop.
+func printReport(out io.Writer, result runner.Result, report verdict.Report) error {
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(w, "\nREQUESTS\tUSUALLY (P99)\tDURING (SLOWEST)\tFAILED")
+	for _, i := range report.Impact {
+		during := "-"
+		if i.During.Requests > 0 {
+			during = round(i.During.Max).String()
+		}
+		_, _ = fmt.Fprintf(w, "%s %s\t%s\t%s\t%d\n", i.Kind, i.Table, round(i.Before.P99), during, i.Broken)
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+
+	_, _ = fmt.Fprintf(out, "\nVERDICT: %s\n", report.Level)
+	for _, f := range report.Findings {
+		_, _ = fmt.Fprintf(out, "\n  %s", f.Level)
+		if f.Step >= 0 {
+			_, _ = fmt.Fprintf(out, "  %s", oneLine(result.Steps[f.Step].SQL))
+		}
+		_, _ = fmt.Fprintf(out, "\n  %s\n", f.Text)
+	}
+	if report.Level == verdict.Dangerous {
+		return errors.New("this migration is dangerous")
 	}
 	return nil
 }

@@ -33,6 +33,17 @@ type Step struct {
 	Queued time.Duration // the part of Took that it waited for a lock itself
 	Locks  []Lock
 	Waits  []Wait
+	// Work on tables that existed before. A step that must run outside a
+	// transaction does not report it.
+	Work        []Work
+	LockTimeout bool // the migration gives up when a lock takes too long
+}
+
+// Work is what a step did to the rows of one table.
+type Work struct {
+	Table   string
+	Read    int64 // at least this many; parallel workers do not report theirs
+	Changed int64 // updated or deleted
 }
 
 // Result is the story of the migration.
@@ -84,8 +95,9 @@ type migration struct {
 	watcher *watcher
 	onStep  func(Statement)
 	result  Result
-	held    []heldLock // locks of the transaction that is open now
-	exact   []bool     // for each step, whether Postgres itself told us the locks
+	held    []heldLock      // locks of the transaction that is open now
+	exact   []bool          // for each step, whether Postgres itself told us the locks
+	worked  map[uint32]Work // the rows that the open transaction has touched so far
 }
 
 type heldLock struct {
@@ -144,15 +156,18 @@ func (m *migration) runStep(ctx context.Context, i int) error {
 		if err := m.exec(ctx, step.SQL); err != nil || !m.inTransaction() {
 			return err
 		}
-		return m.readLocks(ctx, i)
+		return m.inspect(ctx, i)
 	}
 
 	if err := m.exec(ctx, "BEGIN"); err != nil {
 		return err
 	}
+	if _, err := m.readWork(ctx); err != nil {
+		return err
+	}
 	err := m.exec(ctx, step.SQL)
 	if err == nil {
-		if err := m.readLocks(ctx, i); err != nil {
+		if err := m.inspect(ctx, i); err != nil {
 			return err
 		}
 		return m.exec(ctx, "COMMIT")
@@ -185,6 +200,49 @@ func controlsTransaction(sql string) bool {
 func refusesTransaction(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && (pgErr.Code == "25001" || pgErr.Code == "2D000")
+}
+
+// inspect asks Postgres what this step did. It must run in the same transaction.
+func (m *migration) inspect(ctx context.Context, i int) error {
+	step := &m.result.Steps[i]
+	work, err := m.readWork(ctx)
+	if err != nil {
+		return err
+	}
+	if !controlsTransaction(step.SQL) {
+		step.Work = work
+	}
+	const query = "SELECT pg_catalog.current_setting('lock_timeout') <> '0'"
+	if err := m.conn.QueryRow(ctx, query).Scan(&step.LockTimeout); err != nil {
+		return fmt.Errorf("read the lock timeout: %w", err)
+	}
+	return m.readLocks(ctx, i)
+}
+
+// readWork returns the rows that were touched since the previous call. The
+// counters can start above zero, because Postgres clears them only now and then.
+func (m *migration) readWork(ctx context.Context) ([]Work, error) {
+	const query = `SELECT relid, seq_tup_read + coalesce(idx_tup_fetch, 0), n_tup_upd + n_tup_del
+FROM pg_catalog.pg_stat_xact_all_tables`
+	before := m.worked
+	m.worked = map[uint32]Work{}
+	var out []Work
+	rows, _ := m.conn.Query(ctx, query)
+	var oid uint32
+	var now Work
+	_, err := pgx.ForEachRow(rows, []any{&oid, &now.Read, &now.Changed}, func() error {
+		m.worked[oid] = now
+		diff := Work{m.watcher.tables[oid], now.Read - before[oid].Read, now.Changed - before[oid].Changed}
+		if diff.Table != "" && (diff.Read > 0 || diff.Changed > 0) {
+			out = append(out, diff)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read the work of the step: %w", err)
+	}
+	slices.SortFunc(out, func(a, b Work) int { return cmp.Compare(a.Table, b.Table) })
+	return out, nil
 }
 
 // readLocks finds the locks that this step added to the open transaction.
