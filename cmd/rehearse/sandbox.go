@@ -17,7 +17,7 @@ import (
 )
 
 // sandbox starts a sandbox to explore, and destroys it on Ctrl+C.
-func sandbox(ctx context.Context, args []string, out io.Writer) (err error) {
+func sandbox(ctx context.Context, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("sandbox", flag.ContinueOnError)
 	schemaFile := flags.String("schema", "", "SQL file with the schema to load (default none)")
 	rows := flags.Int64("rows", 10_000, "rows to create in each table")
@@ -28,13 +28,36 @@ func sandbox(ctx context.Context, args []string, out io.Writer) (err error) {
 	if *rate > 0 && *schemaFile == "" {
 		return errors.New("--traffic needs tables; add --schema")
 	}
+
+	return withSandbox(ctx, out, *schemaFile, *rows, func(box *docker.Sandbox) error {
+		migrator, err := url.Parse(box.MigratorURL)
+		if err != nil {
+			return fmt.Errorf("read the sandbox address: %w", err)
+		}
+		password, _ := migrator.User.Password()
+		_, _ = fmt.Fprintf(out, `To look inside, run this in another terminal:
+
+  docker exec -it -e PGPASSWORD=%s %.12s psql -U %s %s
+
+Press Ctrl+C to destroy it.
+`, password, box.ContainerID, docker.Migrator, docker.Database)
+		if *rate > 0 {
+			return watchTraffic(ctx, out, box, *rate)
+		}
+		<-ctx.Done()
+		return nil
+	})
+}
+
+// withSandbox starts a sandbox, fills it, hands it to use, and always destroys it.
+// Without a schema file it stays empty.
+func withSandbox(ctx context.Context, out io.Writer, schemaFile string, rows int64, use func(*docker.Sandbox) error) (err error) {
 	var schema []byte
-	if *schemaFile != "" {
-		if schema, err = os.ReadFile(*schemaFile); err != nil {
+	if schemaFile != "" {
+		if schema, err = os.ReadFile(schemaFile); err != nil { //nolint:gosec // the user chose this file
 			return fmt.Errorf("read the schema: %w", err)
 		}
 	}
-
 	engine, err := docker.NewEngine()
 	if err != nil {
 		return err
@@ -50,27 +73,12 @@ func sandbox(ctx context.Context, args []string, out io.Writer) (err error) {
 		err = errors.Join(err, box.Close(ctx))
 	}()
 	if schema != nil {
-		if err := fillSandbox(ctx, out, box, string(schema), *rows); err != nil {
+		if err := fillSandbox(ctx, out, box, string(schema), rows); err != nil {
 			return err
 		}
 	}
-
-	migrator, err := url.Parse(box.MigratorURL)
-	if err != nil {
-		return fmt.Errorf("read the sandbox address: %w", err)
-	}
-	password, _ := migrator.User.Password()
-	_, _ = fmt.Fprintf(out, `Ready in %s. To look inside, run this in another terminal:
-
-  docker exec -it -e PGPASSWORD=%s %.12s psql -U %s %s
-
-Press Ctrl+C to destroy it.
-`, time.Since(start).Round(10*time.Millisecond), password, box.ContainerID, docker.Migrator, docker.Database)
-	if *rate > 0 {
-		return watchTraffic(ctx, out, box, *rate)
-	}
-	<-ctx.Done()
-	return nil
+	_, _ = fmt.Fprintf(out, "Ready in %s.\n", time.Since(start).Round(10*time.Millisecond))
+	return use(box)
 }
 
 func fillSandbox(ctx context.Context, out io.Writer, box *docker.Sandbox, schema string, rows int64) error {
