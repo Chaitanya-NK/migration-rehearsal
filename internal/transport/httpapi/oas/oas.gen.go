@@ -6,12 +6,14 @@ package oas
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for ComponentName.
@@ -56,11 +58,52 @@ func (e ComponentState) Valid() bool {
 	}
 }
 
+// Defines values for RehearsalStatus.
+const (
+	Cancelled RehearsalStatus = "cancelled"
+	Failed    RehearsalStatus = "failed"
+	Finished  RehearsalStatus = "finished"
+	Queued    RehearsalStatus = "queued"
+	Running   RehearsalStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the RehearsalStatus enum.
+func (e RehearsalStatus) Valid() bool {
+	switch e {
+	case Cancelled:
+		return true
+	case Failed:
+		return true
+	case Finished:
+		return true
+	case Queued:
+		return true
+	case Running:
+		return true
+	default:
+		return false
+	}
+}
+
 // ComponentName defines model for ComponentName.
 type ComponentName string
 
 // ComponentState defines model for ComponentState.
 type ComponentState string
+
+// NewRehearsal defines model for NewRehearsal.
+type NewRehearsal struct {
+	MigrationSql string `json:"migrationSql"`
+
+	// Name Up to 100 characters
+	Name string `json:"name"`
+
+	// SchemaSql The schema before the migration, as written by pg_dump --schema-only
+	SchemaSql string `json:"schemaSql"`
+
+	// Settings Anything left out gets its default value
+	Settings *RehearsalSettings `json:"settings,omitempty"`
+}
 
 // Problem defines model for Problem.
 type Problem struct {
@@ -71,6 +114,53 @@ type Problem struct {
 	Status    int     `json:"status"`
 	Title     string  `json:"title"`
 	Type      string  `json:"type"`
+}
+
+// Rehearsal defines model for Rehearsal.
+type Rehearsal struct {
+	CreatedAt    time.Time          `json:"createdAt"`
+	Id           openapi_types.UUID `json:"id"`
+	MigrationSql string             `json:"migrationSql"`
+	Name         string             `json:"name"`
+	SchemaSql    string             `json:"schemaSql"`
+
+	// Settings Anything left out gets its default value
+	Settings RehearsalSettings `json:"settings"`
+	Status   RehearsalStatus   `json:"status"`
+}
+
+// RehearsalPage defines model for RehearsalPage.
+type RehearsalPage struct {
+	Items []RehearsalSummary `json:"items"`
+
+	// Next Pass this as "before" to get the next page. Missing on the last page.
+	Next *openapi_types.UUID `json:"next,omitempty"`
+}
+
+// RehearsalSettings Anything left out gets its default value
+type RehearsalSettings struct {
+	// OneTransaction Run the whole file in one transaction, as many migration tools do
+	OneTransaction *bool `json:"oneTransaction,omitempty"`
+
+	// PostgresVersion 14 to 17
+	PostgresVersion *int `json:"postgresVersion,omitempty"`
+
+	// Rows Rows in each table
+	Rows *int64 `json:"rows,omitempty"`
+
+	// TrafficRate Requests per second
+	TrafficRate *int `json:"trafficRate,omitempty"`
+}
+
+// RehearsalStatus defines model for RehearsalStatus.
+type RehearsalStatus string
+
+// RehearsalSummary defines model for RehearsalSummary.
+type RehearsalSummary struct {
+	CreatedAt time.Time          `json:"createdAt"`
+	Id        openapi_types.UUID `json:"id"`
+	Name      string             `json:"name"`
+	Status    RehearsalStatus    `json:"status"`
 }
 
 // SystemComponent defines model for SystemComponent.
@@ -90,8 +180,29 @@ type SystemStatus struct {
 	Version    string            `json:"version"`
 }
 
+// ListRehearsalsParams defines parameters for ListRehearsals.
+type ListRehearsalsParams struct {
+	// Before Return only rehearsals older than this one. Use "next" from the previous page.
+	Before *openapi_types.UUID `form:"before,omitempty" json:"before,omitempty"`
+
+	// Limit How many to return, at most 100
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// CreateRehearsalJSONRequestBody defines body for CreateRehearsal for application/json ContentType.
+type CreateRehearsalJSONRequestBody = NewRehearsal
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListRehearsals List rehearsals, newest first
+	// (GET /api/v1/rehearsals)
+	ListRehearsals(w http.ResponseWriter, r *http.Request, params ListRehearsalsParams)
+	// CreateRehearsal Ask for a rehearsal
+	// (POST /api/v1/rehearsals)
+	CreateRehearsal(w http.ResponseWriter, r *http.Request)
+	// GetRehearsal Read one rehearsal
+	// (GET /api/v1/rehearsals/{id})
+	GetRehearsal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetSystemStatus Report whether each part of the service is working
 	// (GET /api/v1/system)
 	GetSystemStatus(w http.ResponseWriter, r *http.Request)
@@ -99,6 +210,24 @@ type ServerInterface interface {
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 type Unimplemented struct{}
+
+// ListRehearsals List rehearsals, newest first
+// (GET /api/v1/rehearsals)
+func (_ Unimplemented) ListRehearsals(w http.ResponseWriter, r *http.Request, params ListRehearsalsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateRehearsal Ask for a rehearsal
+// (POST /api/v1/rehearsals)
+func (_ Unimplemented) CreateRehearsal(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetRehearsal Read one rehearsal
+// (GET /api/v1/rehearsals/{id})
+func (_ Unimplemented) GetRehearsal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
 
 // GetSystemStatus Report whether each part of the service is working
 // (GET /api/v1/system)
@@ -114,6 +243,92 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListRehearsals operation middleware
+func (siw *ServerInterfaceWrapper) ListRehearsals(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListRehearsalsParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRehearsals(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateRehearsal operation middleware
+func (siw *ServerInterfaceWrapper) CreateRehearsal(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateRehearsal(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRehearsal operation middleware
+func (siw *ServerInterfaceWrapper) GetRehearsal(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRehearsal(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GetSystemStatus operation middleware
 func (siw *ServerInterfaceWrapper) GetSystemStatus(w http.ResponseWriter, r *http.Request) {
@@ -246,11 +461,137 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/system", wrapper.GetSystemStatus)
 	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/rehearsals", wrapper.ListRehearsals)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/rehearsals", wrapper.CreateRehearsal)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/rehearsals/{id}", wrapper.GetRehearsal)
+	})
 
 	return r
 }
 
 type ProblemApplicationProblemPlusJSONResponse Problem
+
+type ListRehearsalsRequestObject struct {
+	Params ListRehearsalsParams
+}
+
+type ListRehearsalsResponseObject interface {
+	VisitListRehearsalsResponse(w http.ResponseWriter) error
+}
+
+type ListRehearsals200JSONResponse RehearsalPage
+
+func (response ListRehearsals200JSONResponse) VisitListRehearsalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRehearsalsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListRehearsalsdefaultApplicationProblemPlusJSONResponse) VisitListRehearsalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRehearsalRequestObject struct {
+	Body *CreateRehearsalJSONRequestBody
+}
+
+type CreateRehearsalResponseObject interface {
+	VisitCreateRehearsalResponse(w http.ResponseWriter) error
+}
+
+type CreateRehearsal201JSONResponse Rehearsal
+
+func (response CreateRehearsal201JSONResponse) VisitCreateRehearsalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRehearsaldefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateRehearsaldefaultApplicationProblemPlusJSONResponse) VisitCreateRehearsalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRehearsalRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetRehearsalResponseObject interface {
+	VisitGetRehearsalResponse(w http.ResponseWriter) error
+}
+
+type GetRehearsal200JSONResponse Rehearsal
+
+func (response GetRehearsal200JSONResponse) VisitGetRehearsalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRehearsaldefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetRehearsaldefaultApplicationProblemPlusJSONResponse) VisitGetRehearsalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type GetSystemStatusRequestObject struct {
 }
@@ -292,6 +633,15 @@ func (response GetSystemStatusdefaultApplicationProblemPlusJSONResponse) VisitGe
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListRehearsals List rehearsals, newest first
+	// (GET /api/v1/rehearsals)
+	ListRehearsals(ctx context.Context, request ListRehearsalsRequestObject) (ListRehearsalsResponseObject, error)
+	// CreateRehearsal Ask for a rehearsal
+	// (POST /api/v1/rehearsals)
+	CreateRehearsal(ctx context.Context, request CreateRehearsalRequestObject) (CreateRehearsalResponseObject, error)
+	// GetRehearsal Read one rehearsal
+	// (GET /api/v1/rehearsals/{id})
+	GetRehearsal(ctx context.Context, request GetRehearsalRequestObject) (GetRehearsalResponseObject, error)
 	// GetSystemStatus Report whether each part of the service is working
 	// (GET /api/v1/system)
 	GetSystemStatus(ctx context.Context, request GetSystemStatusRequestObject) (GetSystemStatusResponseObject, error)
@@ -337,6 +687,89 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// ListRehearsals operation middleware
+func (sh *strictHandler) ListRehearsals(w http.ResponseWriter, r *http.Request, params ListRehearsalsParams) {
+	var request ListRehearsalsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListRehearsals(ctx, request.(ListRehearsalsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRehearsals")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRehearsalsResponseObject); ok {
+		if err := validResponse.VisitListRehearsalsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateRehearsal operation middleware
+func (sh *strictHandler) CreateRehearsal(w http.ResponseWriter, r *http.Request) {
+	var request CreateRehearsalRequestObject
+
+	var body CreateRehearsalJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateRehearsal(ctx, request.(CreateRehearsalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateRehearsal")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateRehearsalResponseObject); ok {
+		if err := validResponse.VisitCreateRehearsalResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRehearsal operation middleware
+func (sh *strictHandler) GetRehearsal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetRehearsalRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRehearsal(ctx, request.(GetRehearsalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRehearsal")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRehearsalResponseObject); ok {
+		if err := validResponse.VisitGetRehearsalResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // GetSystemStatus operation middleware

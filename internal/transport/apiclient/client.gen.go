@@ -4,6 +4,7 @@
 package apiclient
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for ComponentName.
@@ -56,11 +58,52 @@ func (e ComponentState) Valid() bool {
 	}
 }
 
+// Defines values for RehearsalStatus.
+const (
+	Cancelled RehearsalStatus = "cancelled"
+	Failed    RehearsalStatus = "failed"
+	Finished  RehearsalStatus = "finished"
+	Queued    RehearsalStatus = "queued"
+	Running   RehearsalStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the RehearsalStatus enum.
+func (e RehearsalStatus) Valid() bool {
+	switch e {
+	case Cancelled:
+		return true
+	case Failed:
+		return true
+	case Finished:
+		return true
+	case Queued:
+		return true
+	case Running:
+		return true
+	default:
+		return false
+	}
+}
+
 // ComponentName defines model for ComponentName.
 type ComponentName string
 
 // ComponentState defines model for ComponentState.
 type ComponentState string
+
+// NewRehearsal defines model for NewRehearsal.
+type NewRehearsal struct {
+	MigrationSql string `json:"migrationSql"`
+
+	// Name Up to 100 characters
+	Name string `json:"name"`
+
+	// SchemaSql The schema before the migration, as written by pg_dump --schema-only
+	SchemaSql string `json:"schemaSql"`
+
+	// Settings Anything left out gets its default value
+	Settings *RehearsalSettings `json:"settings,omitempty"`
+}
 
 // Problem defines model for Problem.
 type Problem struct {
@@ -71,6 +114,53 @@ type Problem struct {
 	Status    int     `json:"status"`
 	Title     string  `json:"title"`
 	Type      string  `json:"type"`
+}
+
+// Rehearsal defines model for Rehearsal.
+type Rehearsal struct {
+	CreatedAt    time.Time          `json:"createdAt"`
+	Id           openapi_types.UUID `json:"id"`
+	MigrationSql string             `json:"migrationSql"`
+	Name         string             `json:"name"`
+	SchemaSql    string             `json:"schemaSql"`
+
+	// Settings Anything left out gets its default value
+	Settings RehearsalSettings `json:"settings"`
+	Status   RehearsalStatus   `json:"status"`
+}
+
+// RehearsalPage defines model for RehearsalPage.
+type RehearsalPage struct {
+	Items []RehearsalSummary `json:"items"`
+
+	// Next Pass this as "before" to get the next page. Missing on the last page.
+	Next *openapi_types.UUID `json:"next,omitempty"`
+}
+
+// RehearsalSettings Anything left out gets its default value
+type RehearsalSettings struct {
+	// OneTransaction Run the whole file in one transaction, as many migration tools do
+	OneTransaction *bool `json:"oneTransaction,omitempty"`
+
+	// PostgresVersion 14 to 17
+	PostgresVersion *int `json:"postgresVersion,omitempty"`
+
+	// Rows Rows in each table
+	Rows *int64 `json:"rows,omitempty"`
+
+	// TrafficRate Requests per second
+	TrafficRate *int `json:"trafficRate,omitempty"`
+}
+
+// RehearsalStatus defines model for RehearsalStatus.
+type RehearsalStatus string
+
+// RehearsalSummary defines model for RehearsalSummary.
+type RehearsalSummary struct {
+	CreatedAt time.Time          `json:"createdAt"`
+	Id        openapi_types.UUID `json:"id"`
+	Name      string             `json:"name"`
+	Status    RehearsalStatus    `json:"status"`
 }
 
 // SystemComponent defines model for SystemComponent.
@@ -89,6 +179,18 @@ type SystemStatus struct {
 	State      ComponentState    `json:"state"`
 	Version    string            `json:"version"`
 }
+
+// ListRehearsalsParams defines parameters for ListRehearsals.
+type ListRehearsalsParams struct {
+	// Before Return only rehearsals older than this one. Use "next" from the previous page.
+	Before *openapi_types.UUID `form:"before,omitempty" json:"before,omitempty"`
+
+	// Limit How many to return, at most 100
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// CreateRehearsalJSONRequestBody defines body for CreateRehearsal for application/json ContentType.
+type CreateRehearsalJSONRequestBody = NewRehearsal
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -164,10 +266,98 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 // The interface specification for the client above.
 type ClientInterface interface {
 
+	// ListRehearsals List rehearsals, newest first
+	//
+	// Corresponds with GET /api/v1/rehearsals (the `ListRehearsals` operationId).
+	ListRehearsals(ctx context.Context, params *ListRehearsalsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateRehearsalWithBody Ask for a rehearsal
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/rehearsals (the `CreateRehearsal` operationId).
+	CreateRehearsalWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateRehearsal Ask for a rehearsal
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/rehearsals (the `CreateRehearsal` operationId).
+	CreateRehearsal(ctx context.Context, body CreateRehearsalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetRehearsal Read one rehearsal
+	//
+	// Corresponds with GET /api/v1/rehearsals/{id} (the `GetRehearsal` operationId).
+	GetRehearsal(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetSystemStatus Report whether each part of the service is working
 	//
 	// Corresponds with GET /api/v1/system (the `GetSystemStatus` operationId).
 	GetSystemStatus(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
+
+// ListRehearsals List rehearsals, newest first
+//
+// Corresponds with GET /api/v1/rehearsals (the `ListRehearsals` operationId).
+func (c *Client) ListRehearsals(ctx context.Context, params *ListRehearsalsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListRehearsalsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateRehearsalWithBody Ask for a rehearsal
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/rehearsals (the `CreateRehearsal` operationId).
+func (c *Client) CreateRehearsalWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateRehearsalRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateRehearsal Ask for a rehearsal
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/rehearsals (the `CreateRehearsal` operationId).
+func (c *Client) CreateRehearsal(ctx context.Context, body CreateRehearsalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateRehearsalRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetRehearsal Read one rehearsal
+//
+// Corresponds with GET /api/v1/rehearsals/{id} (the `GetRehearsal` operationId).
+func (c *Client) GetRehearsal(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetRehearsalRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 // GetSystemStatus Report whether each part of the service is working
@@ -183,6 +373,146 @@ func (c *Client) GetSystemStatus(ctx context.Context, reqEditors ...RequestEdito
 		return nil, err
 	}
 	return c.Client.Do(req)
+}
+
+// NewListRehearsalsRequest constructs an http.Request for the ListRehearsals method
+func NewListRehearsalsRequest(server string, params *ListRehearsalsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/rehearsals"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Before != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "before", *params.Before, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateRehearsalRequest calls the generic CreateRehearsal builder with application/json body
+func NewCreateRehearsalRequest(server string, body CreateRehearsalJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateRehearsalRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateRehearsalRequestWithBody constructs an http.Request for the CreateRehearsal method, with any body, and a specified content type
+func NewCreateRehearsalRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/rehearsals"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetRehearsalRequest constructs an http.Request for the GetRehearsal method
+func NewGetRehearsalRequest(server string, id openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/rehearsals/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
 }
 
 // NewGetSystemStatusRequest constructs an http.Request for the GetSystemStatus method
@@ -256,12 +586,184 @@ func WithBaseURL(baseURL string) ClientOption {
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
 
+	// ListRehearsalsWithResponse List rehearsals, newest first
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/rehearsals (the `ListRehearsals` operationId).
+	ListRehearsalsWithResponse(ctx context.Context, params *ListRehearsalsParams, reqEditors ...RequestEditorFn) (*ListRehearsalsResponse, error)
+
+	// CreateRehearsalWithBodyWithResponse Ask for a rehearsal
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/rehearsals (the `CreateRehearsal` operationId).
+	CreateRehearsalWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateRehearsalResponse, error)
+
+	// CreateRehearsalWithResponse Ask for a rehearsal
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/rehearsals (the `CreateRehearsal` operationId).
+	CreateRehearsalWithResponse(ctx context.Context, body CreateRehearsalJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateRehearsalResponse, error)
+
+	// GetRehearsalWithResponse Read one rehearsal
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/rehearsals/{id} (the `GetRehearsal` operationId).
+	GetRehearsalWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetRehearsalResponse, error)
+
 	// GetSystemStatusWithResponse Report whether each part of the service is working
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /api/v1/system (the `GetSystemStatus` operationId).
 	GetSystemStatusWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetSystemStatusResponse, error)
+}
+
+type ListRehearsalsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RehearsalPage
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListRehearsalsResponse) GetJSON200() *RehearsalPage {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListRehearsalsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListRehearsalsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListRehearsalsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListRehearsalsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListRehearsalsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateRehearsalResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *Rehearsal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateRehearsalResponse) GetJSON201() *Rehearsal {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CreateRehearsalResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateRehearsalResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateRehearsalResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateRehearsalResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateRehearsalResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetRehearsalResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Rehearsal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetRehearsalResponse) GetJSON200() *Rehearsal {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetRehearsalResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetRehearsalResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetRehearsalResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetRehearsalResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetRehearsalResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
 }
 
 type GetSystemStatusResponse struct {
@@ -312,6 +814,58 @@ func (r GetSystemStatusResponse) ContentType() string {
 	return ""
 }
 
+// ListRehearsalsWithResponse List rehearsals, newest first
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/rehearsals (the `ListRehearsals` operationId).
+func (c *ClientWithResponses) ListRehearsalsWithResponse(ctx context.Context, params *ListRehearsalsParams, reqEditors ...RequestEditorFn) (*ListRehearsalsResponse, error) {
+	rsp, err := c.ListRehearsals(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListRehearsalsResponse(rsp)
+}
+
+// CreateRehearsalWithBodyWithResponse Ask for a rehearsal
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/rehearsals (the `CreateRehearsal` operationId).
+func (c *ClientWithResponses) CreateRehearsalWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateRehearsalResponse, error) {
+	rsp, err := c.CreateRehearsalWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateRehearsalResponse(rsp)
+}
+
+// CreateRehearsalWithResponse Ask for a rehearsal
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/rehearsals (the `CreateRehearsal` operationId).
+func (c *ClientWithResponses) CreateRehearsalWithResponse(ctx context.Context, body CreateRehearsalJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateRehearsalResponse, error) {
+	rsp, err := c.CreateRehearsal(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateRehearsalResponse(rsp)
+}
+
+// GetRehearsalWithResponse Read one rehearsal
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/rehearsals/{id} (the `GetRehearsal` operationId).
+func (c *ClientWithResponses) GetRehearsalWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetRehearsalResponse, error) {
+	rsp, err := c.GetRehearsal(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetRehearsalResponse(rsp)
+}
+
 // GetSystemStatusWithResponse Report whether each part of the service is working
 //
 // Returns a wrapper object for the known response body format(s).
@@ -323,6 +877,105 @@ func (c *ClientWithResponses) GetSystemStatusWithResponse(ctx context.Context, r
 		return nil, err
 	}
 	return ParseGetSystemStatusResponse(rsp)
+}
+
+// ParseListRehearsalsResponse parses an HTTP response from a ListRehearsalsWithResponse call
+func ParseListRehearsalsResponse(rsp *http.Response) (*ListRehearsalsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListRehearsalsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RehearsalPage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateRehearsalResponse parses an HTTP response from a CreateRehearsalWithResponse call
+func ParseCreateRehearsalResponse(rsp *http.Response) (*CreateRehearsalResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateRehearsalResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest Rehearsal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetRehearsalResponse parses an HTTP response from a GetRehearsalWithResponse call
+func ParseGetRehearsalResponse(rsp *http.Response) (*GetRehearsalResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetRehearsalResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Rehearsal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
 }
 
 // ParseGetSystemStatusResponse parses an HTTP response from a GetSystemStatusWithResponse call

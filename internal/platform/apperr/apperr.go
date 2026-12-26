@@ -18,6 +18,7 @@ const (
 	KindInvalid
 	KindNotFound
 	KindConflict
+	KindForbidden
 	KindUnavailable
 )
 

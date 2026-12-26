@@ -6,7 +6,24 @@ package dbgen
 
 import (
 	"time"
+
+	"github.com/google/uuid"
 )
+
+// One row per rehearsal that somebody asked for.
+type Rehearsal struct {
+	// A UUIDv7, so sorting by id also sorts by time.
+	ID              uuid.UUID
+	Name            string
+	Status          string
+	SchemaSql       string
+	MigrationSql    string
+	PostgresVersion int32
+	TableRows       int64
+	TrafficRate     int32
+	OneTransaction  bool
+	CreatedAt       time.Time
+}
 
 // One row per running worker, refreshed every few seconds.
 type WorkerHeartbeat struct {

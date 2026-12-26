@@ -3,6 +3,8 @@ package httpapi
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -22,9 +24,10 @@ const (
 
 // Deps are the use cases that the handlers call.
 type Deps struct {
-	Log      *slog.Logger
-	Database app.Pinger
-	System   app.SystemStatus
+	Log        *slog.Logger
+	Database   app.Pinger
+	System     app.SystemStatus
+	Rehearsals app.Rehearsals
 }
 
 type server struct{ deps Deps }
@@ -35,11 +38,16 @@ var _ oas.StrictServerInterface = server{}
 func New(deps Deps) http.Handler {
 	fail := func(w http.ResponseWriter, r *http.Request, err error) { writeProblem(w, r, deps.Log, err) }
 	badRequest := func(w http.ResponseWriter, r *http.Request, err error) {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			fail(w, r, apperr.Wrap(err, apperr.KindInvalid, "request_too_large", fmt.Sprintf("Send at most %d MB.", tooLarge.Limit>>20)))
+			return
+		}
 		fail(w, r, apperr.Wrap(err, apperr.KindInvalid, "invalid_request", "The request is not valid."))
 	}
 
 	r := chi.NewRouter()
-	r.Use(requestID, accessLog(deps.Log), recoverPanics(deps.Log), securityHeaders)
+	r.Use(requestID, accessLog(deps.Log), recoverPanics(deps.Log), securityHeaders, sameOrigin(fail), limitBody)
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, apperr.New(apperr.KindNotFound, "route_not_found", "There is nothing at this address."))
 	})

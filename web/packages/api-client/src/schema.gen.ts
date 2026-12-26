@@ -21,6 +21,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rehearsals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List rehearsals, newest first */
+        get: operations["listRehearsals"];
+        put?: never;
+        /** Ask for a rehearsal */
+        post: operations["createRehearsal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rehearsals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one rehearsal */
+        get: operations["getRehearsal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -43,6 +78,61 @@ export interface components {
             /** Format: date-time */
             checkedAt: string;
             components: components["schemas"]["SystemComponent"][];
+        };
+        /** @enum {string} */
+        RehearsalStatus: "queued" | "running" | "finished" | "failed" | "cancelled";
+        NewRehearsal: {
+            /** @description Up to 100 characters */
+            name: string;
+            /** @description The schema before the migration, as written by pg_dump --schema-only */
+            schemaSql: string;
+            migrationSql: string;
+            settings?: components["schemas"]["RehearsalSettings"];
+        };
+        /** @description Anything left out gets its default value */
+        RehearsalSettings: {
+            /**
+             * @description 14 to 17
+             * @default 17
+             */
+            postgresVersion: number;
+            /**
+             * Format: int64
+             * @description Rows in each table
+             * @default 100000
+             */
+            rows: number;
+            /**
+             * @description Requests per second
+             * @default 200
+             */
+            trafficRate: number;
+            /**
+             * @description Run the whole file in one transaction, as many migration tools do
+             * @default false
+             */
+            oneTransaction: boolean;
+        };
+        RehearsalSummary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            status: components["schemas"]["RehearsalStatus"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        Rehearsal: components["schemas"]["RehearsalSummary"] & {
+            schemaSql: string;
+            migrationSql: string;
+            settings: components["schemas"]["RehearsalSettings"];
+        };
+        RehearsalPage: {
+            items: components["schemas"]["RehearsalSummary"][];
+            /**
+             * Format: uuid
+             * @description Pass this as "before" to get the next page. Missing on the last page.
+             */
+            next?: string;
         };
         Problem: {
             type: string;
@@ -88,6 +178,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemStatus"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRehearsals: {
+        parameters: {
+            query?: {
+                /** @description Return only rehearsals older than this one. Use "next" from the previous page. */
+                before?: string;
+                /** @description How many to return, at most 100 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of rehearsals */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RehearsalPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createRehearsal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewRehearsal"];
+            };
+        };
+        responses: {
+            /** @description The rehearsal is saved and waits for a worker */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rehearsal"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRehearsal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rehearsal */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rehearsal"];
                 };
             };
             default: components["responses"]["Problem"];

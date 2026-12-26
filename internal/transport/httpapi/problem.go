@@ -15,6 +15,7 @@ var statusByKind = map[apperr.Kind]int{
 	apperr.KindInvalid:     http.StatusBadRequest,
 	apperr.KindNotFound:    http.StatusNotFound,
 	apperr.KindConflict:    http.StatusConflict,
+	apperr.KindForbidden:   http.StatusForbidden,
 	apperr.KindUnavailable: http.StatusServiceUnavailable,
 }
 
