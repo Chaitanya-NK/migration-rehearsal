@@ -1,0 +1,6 @@
+package: oas
+output: internal/transport/httpapi/oas/oas.gen.go
+generate:
+  models: true
+  chi-server: true
+  strict-server: true

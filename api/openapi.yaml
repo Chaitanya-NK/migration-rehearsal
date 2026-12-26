@@ -1,0 +1,69 @@
+openapi: 3.0.3
+info:
+  title: Migration Rehearsal API
+  version: 0.1.0
+  description: The source of truth for the Go server, the Go client and the TypeScript client.
+servers:
+  - url: /
+paths:
+  /api/v1/system:
+    get:
+      operationId: getSystemStatus
+      summary: Report whether each part of the service is working
+      tags: [system]
+      responses:
+        "200":
+          description: Current status, including when a part is down
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemStatus" }
+        default:
+          $ref: "#/components/responses/Problem"
+components:
+  responses:
+    Problem:
+      description: Any error, as RFC 9457 problem details
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+  schemas:
+    ComponentState:
+      type: string
+      enum: [up, degraded, down]
+    ComponentName:
+      type: string
+      enum: [api, database, worker]
+    SystemComponent:
+      type: object
+      required: [name, state, detail]
+      properties:
+        name: { $ref: "#/components/schemas/ComponentName" }
+        state: { $ref: "#/components/schemas/ComponentState" }
+        detail:
+          type: string
+          description: One plain sentence for a person
+        lastSeenAt:
+          type: string
+          format: date-time
+    SystemStatus:
+      type: object
+      required: [state, version, checkedAt, components]
+      properties:
+        state: { $ref: "#/components/schemas/ComponentState" }
+        version: { type: string }
+        checkedAt: { type: string, format: date-time }
+        components:
+          type: array
+          items: { $ref: "#/components/schemas/SystemComponent" }
+    Problem:
+      type: object
+      required: [type, title, status, code, requestId]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          type: string
+          description: Stable identifier that clients can branch on
+        detail: { type: string }
+        requestId: { type: string }

@@ -1,0 +1,48 @@
+// Command api serves the REST API.
+package main
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/example/migration-rehearsal/internal/adapters/postgres"
+	"github.com/example/migration-rehearsal/internal/app"
+	"github.com/example/migration-rehearsal/internal/platform/buildinfo"
+	"github.com/example/migration-rehearsal/internal/platform/config"
+	"github.com/example/migration-rehearsal/internal/platform/lifecycle"
+	"github.com/example/migration-rehearsal/internal/platform/logging"
+	"github.com/example/migration-rehearsal/internal/transport/httpapi"
+)
+
+func main() { lifecycle.Main(run) }
+
+func run(ctx context.Context) error {
+	cfg, err := config.Load[config.API]()
+	if err != nil {
+		return err
+	}
+	log := logging.New(os.Stdout, "api", cfg.Environment, cfg.LogLevel)
+
+	pool, err := postgres.Open(ctx, cfg.DatabaseURL, "rehearsal-api")
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	handler := httpapi.New(httpapi.Deps{
+		Log:      log,
+		Database: pool,
+		System: app.SystemStatus{
+			Database: pool, Heartbeats: postgres.NewHeartbeats(pool), Now: time.Now, Log: log,
+			Version: buildinfo.Version, StaleAfter: cfg.WorkerStaleAfter, Timeout: 3 * time.Second,
+		},
+	})
+	// WriteTimeout stays unset, because live run events will be long responses.
+	srv := &http.Server{
+		Addr: cfg.Addr, Handler: handler,
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute,
+	}
+	return lifecycle.ServeHTTP(ctx, log, srv, cfg.ShutdownTimeout)
+}
