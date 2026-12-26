@@ -227,6 +227,32 @@ type Finding struct {
 // FindingLevel defines model for Finding.Level.
 type FindingLevel string
 
+// Growth How the times grow with the table. Missing without settings.twoSizes.
+type Growth struct {
+	// BlockedMs The longest time in which others could not write
+	BlockedMs float64 `json:"blockedMs"`
+
+	// BlockedMsPerMillion For a million more rows. 0 if it stays the same.
+	BlockedMsPerMillion   float64 `json:"blockedMsPerMillion"`
+	MigrationMs           float64 `json:"migrationMs"`
+	MigrationMsPerMillion float64 `json:"migrationMsPerMillion"`
+
+	// Rows The size that the report is about
+	Rows int64 `json:"rows"`
+
+	// SmallerRows The size of the other run
+	SmallerRows int64 `json:"smallerRows"`
+}
+
+// Hint defines model for Hint.
+type Hint struct {
+	Line int `json:"line"`
+
+	// Mistake PostgreSQL would refuse this
+	Mistake bool   `json:"mistake"`
+	Text    string `json:"text"`
+}
+
 // LockReport defines model for LockReport.
 type LockReport struct {
 	BlocksReads  bool `json:"blocksReads"`
@@ -342,6 +368,9 @@ type RehearsalSettings struct {
 
 	// TrafficRate Requests per second
 	TrafficRate *int `json:"trafficRate,omitempty"`
+
+	// TwoSizes Run it with a fifth of the rows too, to see how the times grow. Needs 10000 rows.
+	TwoSizes *bool `json:"twoSizes,omitempty"`
 }
 
 // RehearsalStage defines model for RehearsalStage.
@@ -383,7 +412,10 @@ type RehearsalSummary struct {
 // Report defines model for Report.
 type Report struct {
 	// Findings The reasons for the verdict, worst first
-	Findings []Finding       `json:"findings"`
+	Findings []Finding `json:"findings"`
+
+	// Growth How the times grow with the table. Missing without settings.twoSizes.
+	Growth   *Growth         `json:"growth,omitempty"`
 	Requests []RequestReport `json:"requests"`
 
 	// Safer What we suggest to do instead. Missing if the migration is safe or does not work, and in old reports.
@@ -508,6 +540,12 @@ type WaitReport struct {
 	Table     string  `json:"table"`
 }
 
+// GetHintsJSONBody defines body for GetHints for application/json ContentType.
+type GetHintsJSONBody struct {
+	MigrationSql   string `json:"migrationSql"`
+	OneTransaction *bool  `json:"oneTransaction,omitempty"`
+}
+
 // ListRehearsalsParams defines parameters for ListRehearsals.
 type ListRehearsalsParams struct {
 	// Before Return only rehearsals older than this one. Use "next" from the previous page.
@@ -527,11 +565,17 @@ type WatchRehearsalParams struct {
 	LastEventID *int64 `json:"Last-Event-ID,omitempty"`
 }
 
+// GetHintsJSONRequestBody defines body for GetHints for application/json ContentType.
+type GetHintsJSONRequestBody GetHintsJSONBody
+
 // CreateRehearsalJSONRequestBody defines body for CreateRehearsal for application/json ContentType.
 type CreateRehearsalJSONRequestBody = NewRehearsal
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetHints Say what a migration may do, before anybody runs it
+	// (POST /api/v1/hints)
+	GetHints(w http.ResponseWriter, r *http.Request)
 	// GetRehearsalStats Sum up the last 30 days
 	// (GET /api/v1/rehearsal-stats)
 	GetRehearsalStats(w http.ResponseWriter, r *http.Request)
@@ -563,6 +607,12 @@ type ServerInterface interface {
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 type Unimplemented struct{}
+
+// GetHints Say what a migration may do, before anybody runs it
+// (POST /api/v1/hints)
+func (_ Unimplemented) GetHints(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
 
 // GetRehearsalStats Sum up the last 30 days
 // (GET /api/v1/rehearsal-stats)
@@ -626,6 +676,20 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetHints operation middleware
+func (siw *ServerInterfaceWrapper) GetHints(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetHints(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GetRehearsalStats operation middleware
 func (siw *ServerInterfaceWrapper) GetRehearsalStats(w http.ResponseWriter, r *http.Request) {
@@ -1013,6 +1077,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/api/v1/system", wrapper.GetSystemStatus)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/hints", wrapper.GetHints)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/rehearsals", wrapper.ListRehearsals)
 	})
 	r.Group(func(r chi.Router) {
@@ -1041,6 +1108,47 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 }
 
 type ProblemApplicationProblemPlusJSONResponse Problem
+
+type GetHintsRequestObject struct {
+	Body *GetHintsJSONRequestBody
+}
+
+type GetHintsResponseObject interface {
+	VisitGetHintsResponse(w http.ResponseWriter) error
+}
+
+type GetHints200JSONResponse struct {
+	Hints []Hint `json:"hints"`
+}
+
+func (response GetHints200JSONResponse) VisitGetHintsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetHintsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetHintsdefaultApplicationProblemPlusJSONResponse) VisitGetHintsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type GetRehearsalStatsRequestObject struct {
 }
@@ -1423,6 +1531,9 @@ func (response GetSystemStatusdefaultApplicationProblemPlusJSONResponse) VisitGe
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetHints Say what a migration may do, before anybody runs it
+	// (POST /api/v1/hints)
+	GetHints(ctx context.Context, request GetHintsRequestObject) (GetHintsResponseObject, error)
 	// GetRehearsalStats Sum up the last 30 days
 	// (GET /api/v1/rehearsal-stats)
 	GetRehearsalStats(ctx context.Context, request GetRehearsalStatsRequestObject) (GetRehearsalStatsResponseObject, error)
@@ -1492,6 +1603,37 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// GetHints operation middleware
+func (sh *strictHandler) GetHints(w http.ResponseWriter, r *http.Request) {
+	var request GetHintsRequestObject
+
+	var body GetHintsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetHints(ctx, request.(GetHintsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetHints")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetHintsResponseObject); ok {
+		if err := validResponse.VisitGetHintsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // GetRehearsalStats operation middleware

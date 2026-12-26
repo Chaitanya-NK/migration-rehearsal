@@ -110,6 +110,7 @@ const earlier = {
     trafficRate: 300,
     oneTransaction: true,
     safer: false,
+    twoSizes: true,
   },
 };
 
@@ -125,7 +126,7 @@ test("runs an earlier rehearsal again with the same settings", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Start rehearsal" }));
   expect(await screen.findByText("The rehearsal")).toBeTruthy();
   expect(router.state.location.pathname).toBe("/rehearsals/2");
-  const sent = requests.find((r) => r.method === "POST")!;
+  const sent = requests.find((r) => r.method === "POST" && r.url.endsWith("/rehearsals"))!;
   expect(await sent.json()).toEqual({
     name: "earlier",
     schemaSql: earlier.schemaSql,
@@ -165,4 +166,32 @@ test("shows the progress of a file, and then fills in the form", async () => {
   );
   expect(screen.getByLabelText<HTMLTextAreaElement>("Edit drop_a.sql").value).toBe("DROP TABLE a;");
   expect(screen.queryByRole("status", { name: "Loading drop_a.sql" })).toBeNull();
+});
+
+test("gives hints while somebody writes", async () => {
+  answer = (request) =>
+    Response.json(
+      request.url.endsWith("/hints")
+        ? {
+            hints: [
+              { line: 1, text: "CREATE INDEX stops writes to orders.", mistake: false },
+              { line: 3, text: "Syntax error.", mistake: true },
+            ],
+          }
+        : { items: [] },
+    );
+  open("/rehearsals/new");
+  const editor = await screen.findByLabelText("Edit migration.sql");
+  expect(requests.some((r) => r.url.endsWith("/hints"))).toBe(false); // nothing to say yet
+  fireEvent.change(editor, { target: { value: "CREATE INDEX a ON orders (b)" } });
+  expect(await screen.findByText("One thing to look at")).toBeTruthy();
+  expect(screen.getByText("CREATE INDEX stops writes to orders.")).toBeTruthy();
+  expect(screen.getByText("This does not work yet")).toBeTruthy();
+  const sent = requests.find((r) => r.url.endsWith("/hints"))!;
+  expect(await sent.json()).toEqual({
+    migrationSql: "CREATE INDEX a ON orders (b)",
+    oneTransaction: false,
+  });
+  fireEvent.change(editor, { target: { value: "" } });
+  expect(screen.queryByText("One thing to look at")).toBeNull();
 });

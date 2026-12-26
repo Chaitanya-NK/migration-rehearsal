@@ -3,6 +3,7 @@ package integration
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -32,6 +33,9 @@ func newAPI(t *testing.T) (*apiclient.ClientWithResponses, string, *pgxpool.Pool
 			Store: postgres.NewRehearsals(pool), Now: time.Now,
 			NewID:    func() string { return uuid.Must(uuid.NewV7()).String() },
 			CheckSQL: func(sql string) error { _, err := runner.Split(sql); return err },
+			FindHints: func(sql string, one bool) []rehearsal.Hint {
+				return []rehearsal.Hint{{Note: rehearsal.Note{Line: 1, Text: fmt.Sprint(sql, one)}}}
+			},
 		},
 	}))
 	srv.Config.ReadTimeout = 3 * time.Second // a live stream must survive this
@@ -91,6 +95,19 @@ func TestCreateAndReadRehearsals(t *testing.T) {
 	}
 	if page := second.JSON200; len(page.Items) != 1 || page.Items[0].Id != ids[0] || page.Next != nil {
 		t.Errorf("second page = %+v, want the oldest and no next page", page)
+	}
+}
+
+func TestAPIGivesHints(t *testing.T) {
+	client, _, _ := newAPI(t)
+	one := true
+	res, err := client.GetHintsWithResponse(t.Context(), apiclient.GetHintsJSONRequestBody{MigrationSql: "x", OneTransaction: &one})
+	if err != nil || res.JSON200 == nil || len(res.JSON200.Hints) != 1 || res.JSON200.Hints[0].Text != "xtrue" {
+		t.Errorf("hints = %s, %v", res.Body, err)
+	}
+	long := strings.Repeat("a", 1<<20+1)
+	if res, err := client.GetHintsWithResponse(t.Context(), apiclient.GetHintsJSONRequestBody{MigrationSql: long}); err != nil || res.JSON200 == nil || len(res.JSON200.Hints) != 0 {
+		t.Errorf("a long migration: %s, %v", res.Body, err)
 	}
 }
 

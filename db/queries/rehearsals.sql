@@ -3,8 +3,8 @@
 WITH created AS (
     INSERT INTO rehearsals (
         id, name, status, schema_sql, migration_sql, postgres_version, table_rows, traffic_rate, one_transaction, created_at,
-        safer, safer_of
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        safer, safer_of, two_sizes
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
     RETURNING id
 )
 INSERT INTO rehearsal_jobs (rehearsal_id) SELECT id FROM created;

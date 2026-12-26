@@ -11,6 +11,8 @@ import (
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/postgres"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/rewrite"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/buildinfo"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/config"
@@ -35,6 +37,13 @@ func run(ctx context.Context) error {
 	defer pool.Close()
 
 	checkSQL := func(sql string) error { _, err := runner.Split(sql); return err }
+	findHints := func(sql string, oneTransaction bool) []rehearsal.Hint {
+		var out []rehearsal.Hint
+		for _, h := range rewrite.Hints(sql, oneTransaction) {
+			out = append(out, rehearsal.Hint{Note: rehearsal.Note{Line: h.Line, Text: h.Text}, Mistake: h.Mistake})
+		}
+		return out
+	}
 	closing := make(chan struct{})
 	handler := httpapi.New(httpapi.Deps{
 		Closing:  closing,
@@ -45,7 +54,7 @@ func run(ctx context.Context) error {
 			Version: buildinfo.Version, StaleAfter: cfg.WorkerStaleAfter, Timeout: 3 * time.Second,
 		},
 		Rehearsals: app.Rehearsals{
-			Store: postgres.NewRehearsals(pool), Now: time.Now, CheckSQL: checkSQL,
+			Store: postgres.NewRehearsals(pool), Now: time.Now, CheckSQL: checkSQL, FindHints: findHints,
 			NewID: func() string { return uuid.Must(uuid.NewV7()).String() },
 		},
 	})

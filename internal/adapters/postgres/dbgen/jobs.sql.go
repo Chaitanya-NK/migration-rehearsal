@@ -48,7 +48,7 @@ WITH next AS (
 UPDATE rehearsals r
 SET status = 'running', started_at = now()
 FROM claimed WHERE r.id = claimed.rehearsal_id
-RETURNING r.id, r.name, r.status, r.schema_sql, r.migration_sql, r.postgres_version, r.table_rows, r.traffic_rate, r.one_transaction, r.created_at, r.started_at, r.finished_at, r.verdict, r.problem, r.longest_wait_ms, r.safer, r.safer_of, claimed.attempts
+RETURNING r.id, r.name, r.status, r.schema_sql, r.migration_sql, r.postgres_version, r.table_rows, r.traffic_rate, r.one_transaction, r.created_at, r.started_at, r.finished_at, r.verdict, r.problem, r.longest_wait_ms, r.safer, r.safer_of, r.two_sizes, claimed.attempts
 `
 
 type ClaimJobParams struct {
@@ -84,6 +84,7 @@ func (q *Queries) ClaimJob(ctx context.Context, arg ClaimJobParams) (ClaimJobRow
 		&i.Rehearsal.LongestWaitMs,
 		&i.Rehearsal.Safer,
 		&i.Rehearsal.SaferOf,
+		&i.Rehearsal.TwoSizes,
 		&i.Attempts,
 	)
 	return i, err

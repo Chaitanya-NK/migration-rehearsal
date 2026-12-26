@@ -115,6 +115,32 @@ func (r *Report) judgeLocks(steps []runner.Step) {
 	}
 }
 
+// Blocked returns the longest time for which others could not write to a table.
+func Blocked(steps []runner.Step) time.Duration {
+	var longest time.Duration
+	for _, step := range steps {
+		for _, lock := range step.Locks {
+			if lock.Mode.BlocksWrites() {
+				longest = max(longest, lock.For)
+			}
+		}
+	}
+	return longest
+}
+
+// BlocksForLong reports whether the migration goes through many rows while others
+// cannot write. Then they wait longer if the table is larger.
+func BlocksForLong(steps []runner.Step) bool {
+	for i, step := range steps {
+		for _, lock := range step.Locks {
+			if culprit, _ := slowWork(steps, i, step.At+lock.For, lock.Table); lock.Mode.BlocksWrites() && culprit >= 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // slowWork finds the first step from i on that goes through many rows before end.
 // If it does so in several tables, it names the preferred one.
 func slowWork(steps []runner.Step, i int, end time.Duration, preferred string) (step int, table string) {

@@ -3,6 +3,7 @@ import type { Rehearsal, Report } from "@rehearsal/api-client";
 import { Accordion, AccordionItem, Alert, CodeBlock, DataList, StatCard } from "@rehearsal/ui";
 import { Card } from "@/lib/card";
 import { count, duration, exactTime } from "@/lib/format";
+import { GrowthCard } from "./growth-card";
 import { LockTimeline } from "./lock-timeline";
 import { type Entry, longestWait, toEntries, toHeadline, toMarkedLines } from "./report";
 import { SaferCard } from "./safer-card";
@@ -50,6 +51,7 @@ function Loaded({ rehearsal, report, onCompare }: ReportViewProps & { report: Re
       ) : null}
       <LockTimeline report={report} onOpen={show} />
       <Numbers report={report} />
+      {report.growth ? <GrowthCard versions={[{ growth: report.growth }]} /> : null}
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div ref={details} className="flex min-w-0 scroll-mt-6 flex-col gap-6">
           <Card

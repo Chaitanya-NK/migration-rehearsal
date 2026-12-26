@@ -21,6 +21,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say what a migration may do, before anybody runs it
+         * @description Reads the SQL only. It does not know the tables, and saves nothing.
+         */
+        post: operations["getHints"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rehearsals": {
         parameters: {
             query?: never;
@@ -213,6 +233,11 @@ export interface components {
              * @default true
              */
             safer: boolean;
+            /**
+             * @description Run it with a fifth of the rows too, to see how the times grow. Needs 10000 rows.
+             * @default false
+             */
+            twoSizes: boolean;
         };
         RehearsalSummary: {
             /** Format: uuid */
@@ -306,6 +331,40 @@ export interface components {
             requests: components["schemas"]["RequestReport"][];
             tables: components["schemas"]["TableReport"][];
             safer?: components["schemas"]["SaferVersion"];
+            growth?: components["schemas"]["Growth"];
+        };
+        /** @description How the times grow with the table. Missing without settings.twoSizes. */
+        Growth: {
+            /**
+             * Format: int64
+             * @description The size of the other run
+             */
+            smallerRows: number;
+            /**
+             * Format: int64
+             * @description The size that the report is about
+             */
+            rows: number;
+            /**
+             * Format: double
+             * @description The longest time in which others could not write
+             */
+            blockedMs: number;
+            /** Format: double */
+            migrationMs: number;
+            /**
+             * Format: double
+             * @description For a million more rows. 0 if it stays the same.
+             */
+            blockedMsPerMillion: number;
+            /** Format: double */
+            migrationMsPerMillion: number;
+        };
+        Hint: {
+            line: number;
+            text: string;
+            /** @description PostgreSQL would refuse this */
+            mistake: boolean;
         };
         /** @description What we suggest to do instead. Missing if the migration is safe or does not work, and in old reports. */
         SaferVersion: {
@@ -455,6 +514,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemStatus"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getHints: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    migrationSql: string;
+                    /** @default false */
+                    oneTransaction?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Hints, in the order of the lines */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        hints: components["schemas"]["Hint"][];
+                    };
                 };
             };
             default: components["responses"]["Problem"];

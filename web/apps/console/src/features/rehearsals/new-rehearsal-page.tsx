@@ -17,6 +17,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { api } from "@/lib/api";
 import { Card } from "@/lib/card";
 import { Page } from "@/lib/page";
+import { Hints } from "./hints";
 import { type Schema, SchemaCard } from "./schema-card";
 import { SqlDropzone } from "./sql-dropzone";
 
@@ -73,6 +74,7 @@ function Form({ source }: { source?: Rehearsal }) {
   const [oneTransaction, setOneTransaction] = useState(source?.settings.oneTransaction ?? false);
 
   const [safer, setSafer] = useState(source?.settings.safer ?? true);
+  const [twoSizes, setTwoSizes] = useState(source?.settings.twoSizes ?? true);
 
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -88,6 +90,7 @@ function Form({ source }: { source?: Rehearsal }) {
           trafficRate: traffic,
           oneTransaction,
           safer,
+          twoSizes,
         },
       }),
     onSuccess: (created) => {
@@ -121,6 +124,7 @@ function Form({ source }: { source?: Rehearsal }) {
           filename={name.trim() ? `${name.trim()}.sql` : "migration.sql"}
           height={320}
         />
+        <Hints migration={migration} oneTransaction={oneTransaction} />
         <SqlDropzone
           title="Or drop a .sql file here"
           hint="One migration file, up to 1 MB"
@@ -186,6 +190,12 @@ function Form({ source }: { source?: Rehearsal }) {
               description="If this one is not safe, we write a safer version and run it on a fresh copy."
               checked={safer}
               onCheckedChange={setSafer}
+            />
+            <Switch
+              label="Repeat at two table sizes"
+              description="Shows how the wait grows with your data. It takes a little longer."
+              checked={twoSizes}
+              onCheckedChange={setTwoSizes}
             />
           </div>
           <Button type="submit" className="w-full" disabled={create.isPending}>

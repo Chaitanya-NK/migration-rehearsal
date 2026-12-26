@@ -98,7 +98,12 @@ func (r *rewriter) alterTable(s *pg.AlterTableStmt) []piece {
 		} else {
 			out = append(out, piece{sql: a.sql(node), patience: brief})
 		}
+		// Changing the types of two columns is fine, but not after anything else.
+		if node.GetAlterTableCmd().Subtype != pg.AlterTableType_AT_AlterColumnType {
+			r.touched[a.name()] = true
+		}
 	}
+	r.touched[a.name()] = true
 	if len(r.changes) == before {
 		return []piece{{sql: r.SQL, patience: brief}}
 	}
@@ -139,10 +144,7 @@ func (a *alter) part(cmd *pg.AlterTableCmd) []piece {
 	case pg.AlterTableType_AT_AddColumn:
 		return a.addColumn(cmd)
 	case pg.AlterTableType_AT_AlterColumnType:
-		if a.read(a.name()) > 0 {
-			a.advise("Changing the type of %s copies the whole table. Add a new column with the new type instead, write to both, "+
-				"copy the old values in small groups, and then switch.", cmd.Name)
-		}
+		return a.changeType(cmd)
 	case pg.AlterTableType_AT_DropConstraint:
 		delete(a.facts.Names, cmd.Name) // the next statement may use it again
 	case pg.AlterTableType_AT_DropColumn:
@@ -316,7 +318,7 @@ func (a *alter) addColumn(cmd *pg.AlterTableCmd) []piece {
 	if value == nil && len(moved) == 0 {
 		return nil
 	}
-	if value != nil && (len(a.table.Key) == 0 || cmd.MissingOk) {
+	if value != nil && (len(a.table.Key) == 0 || a.table.Triggers || cmd.MissingOk) {
 		a.advise("The default of %s is different for every row, so this copies the whole table. "+
 			"Add the column without a default, set the default, and fill the old rows in small groups.", column.Colname)
 		return nil
@@ -374,15 +376,22 @@ var volatile = []string{
 // differs reports whether a default can be different for every row. Then
 // PostgreSQL must write every row, instead of storing the value once.
 func (a *alter) differs(value *pg.Node) bool {
-	known, calls := false, false
+	return isVolatile(value) || len(functionsIn(value)) > 0 && a.read(a.name()) >= batch
+}
+
+func isVolatile(value *pg.Node) bool {
+	return slices.ContainsFunc(functionsIn(value), func(name string) bool { return slices.Contains(volatile, name) })
+}
+
+func functionsIn(value *pg.Node) []string {
+	var out []string
 	walk(value, func(m proto.Message) {
 		if call, ok := m.(*pg.FuncCall); ok {
 			path := names(call.Funcname)
-			calls = true
-			known = known || slices.Contains(volatile, path[len(path)-1])
+			out = append(out, path[len(path)-1])
 		}
 	})
-	return known || calls && a.read(a.name()) >= batch
+	return out
 }
 
 // columnsIn returns the columns that an expression uses.

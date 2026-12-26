@@ -39,7 +39,7 @@ func (s Rehearsals) Create(ctx context.Context, r rehearsal.Rehearsal) error {
 		PostgresVersion: int32(r.Settings.PostgresVersion), //nolint:gosec // validated, so it is small
 		TrafficRate:     int32(r.Settings.TrafficRate),     //nolint:gosec // validated, so it is small
 		TableRows:       r.Settings.Rows, OneTransaction: r.Settings.OneTransaction, CreatedAt: r.CreatedAt,
-		Safer: r.Settings.Safer, SaferOf: saferOf,
+		Safer: r.Settings.Safer, SaferOf: saferOf, TwoSizes: r.Settings.TwoSizes,
 	})
 	if err != nil {
 		return fmt.Errorf("save rehearsal: %w", err)
@@ -199,7 +199,7 @@ func toRehearsal(row dbgen.Rehearsal) rehearsal.Rehearsal {
 			Name: row.Name, SchemaSQL: row.SchemaSql, MigrationSQL: row.MigrationSql,
 			Settings: rehearsal.Settings{
 				PostgresVersion: int(row.PostgresVersion), Rows: row.TableRows,
-				TrafficRate: int(row.TrafficRate), OneTransaction: row.OneTransaction, Safer: row.Safer,
+				TrafficRate: int(row.TrafficRate), OneTransaction: row.OneTransaction, Safer: row.Safer, TwoSizes: row.TwoSizes,
 			},
 		},
 	}

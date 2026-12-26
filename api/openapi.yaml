@@ -19,6 +19,36 @@ paths:
               schema: { $ref: "#/components/schemas/SystemStatus" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/v1/hints:
+    post:
+      operationId: getHints
+      summary: Say what a migration may do, before anybody runs it
+      description: Reads the SQL only. It does not know the tables, and saves nothing.
+      tags: [rehearsals]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [migrationSql]
+              properties:
+                migrationSql: { type: string }
+                oneTransaction: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Hints, in the order of the lines
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [hints]
+                properties:
+                  hints:
+                    type: array
+                    items: { $ref: "#/components/schemas/Hint" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/v1/rehearsals:
     get:
       operationId: listRehearsals
@@ -247,6 +277,10 @@ components:
           type: boolean
           description: If the migration is not safe, write a safer version and rehearse that too
           default: true
+        twoSizes:
+          type: boolean
+          description: Run it with a fifth of the rows too, to see how the times grow. Needs 10000 rows.
+          default: false
     RehearsalSummary:
       type: object
       required: [id, name, status, longestWaitMs, createdAt]
@@ -354,6 +388,25 @@ components:
           type: array
           items: { $ref: "#/components/schemas/TableReport" }
         safer: { $ref: "#/components/schemas/SaferVersion" }
+        growth: { $ref: "#/components/schemas/Growth" }
+    Growth:
+      type: object
+      description: How the times grow with the table. Missing without settings.twoSizes.
+      required: [smallerRows, rows, blockedMs, migrationMs, blockedMsPerMillion, migrationMsPerMillion]
+      properties:
+        smallerRows: { type: integer, format: int64, description: The size of the other run }
+        rows: { type: integer, format: int64, description: The size that the report is about }
+        blockedMs: { type: number, format: double, description: The longest time in which others could not write }
+        migrationMs: { type: number, format: double }
+        blockedMsPerMillion: { type: number, format: double, description: For a million more rows. 0 if it stays the same. }
+        migrationMsPerMillion: { type: number, format: double }
+    Hint:
+      type: object
+      required: [line, text, mistake]
+      properties:
+        line: { type: integer }
+        text: { type: string }
+        mistake: { type: boolean, description: PostgreSQL would refuse this }
     SaferVersion:
       type: object
       description: What we suggest to do instead. Missing if the migration is safe or does not work, and in old reports.

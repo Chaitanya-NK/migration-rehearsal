@@ -274,11 +274,11 @@ func TestRehearsalFromStartToFinish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := int64(2000)
+	rows, twoSizes := int64(10_000), true
 	create := func(schema, migration string) uuid.UUID {
 		t.Helper()
 		res, err := client.CreateRehearsalWithResponse(t.Context(), apiclient.NewRehearsal{
-			Name: "n", SchemaSql: schema, MigrationSql: migration, Settings: &apiclient.RehearsalSettings{Rows: &rows},
+			Name: "n", SchemaSql: schema, MigrationSql: migration, Settings: &apiclient.RehearsalSettings{Rows: &rows, TwoSizes: &twoSizes},
 		})
 		if err != nil || res.JSON201 == nil {
 			t.Fatalf("create: %v, %s", err, res.Body)
@@ -317,6 +317,10 @@ func TestRehearsalFromStartToFinish(t *testing.T) {
 	}
 	if locks := report.Statements[0].Locks; len(locks) != 1 || locks[0].Mode != "SHARE" || !locks[0].BlocksWrites || locks[0].BlocksReads {
 		t.Errorf("locks = %+v", locks)
+	}
+
+	if g := report.Growth; g == nil || g.SmallerRows != 2000 || g.Rows != rows || g.MigrationMs <= 0 || g.BlockedMs <= 0 {
+		t.Errorf("growth = %+v", g)
 	}
 
 	// The worker went on with a safer version, which is not in the list.

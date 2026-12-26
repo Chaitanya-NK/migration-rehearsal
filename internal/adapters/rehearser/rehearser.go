@@ -46,35 +46,70 @@ func (r Rehearser) Ready(ctx context.Context) error {
 }
 
 // Rehearse runs the whole rehearsal, and always removes the sandbox.
-func (r Rehearser) Rehearse(ctx context.Context, spec rehearsal.Spec, on func(rehearsal.Event)) (_ rehearsal.Report, err error) {
+func (r Rehearser) Rehearse(ctx context.Context, spec rehearsal.Spec, on func(rehearsal.Event)) (rehearsal.Report, error) {
 	if _, err := runner.Split(spec.MigrationSQL); err != nil { // before we start a sandbox for nothing
 		return rehearsal.Report{}, &rehearsal.UnusableError{Text: "The migration cannot be read: " + err.Error()}
 	}
+	rows := spec.Settings.Rows
+	on(rehearsal.Event{
+		At: time.Now(), Stage: rehearsal.StageSandbox, Text: fmt.Sprintf("Starting PostgreSQL %d in a sandbox.", spec.Settings.PostgresVersion),
+	})
+	out, err := r.run(ctx, spec, rows, func(e pipeline.Event) { on(toEvent(e)) })
+	if err != nil {
+		return rehearsal.Report{}, err
+	}
+	report := toReport(out)
+	if !spec.Settings.TwoSizes || rows < enoughRows || out.Migration.Problem != "" {
+		return report, nil
+	}
+
+	fewer := rows / 5
+	on(rehearsal.Event{
+		At: time.Now(), Stage: rehearsal.StageRecovery, Text: fmt.Sprintf("Running it again with %d rows, to see how the time grows.", fewer),
+	})
+	small, err := r.run(ctx, spec, fewer, func(pipeline.Event) {})
+	switch {
+	case ctx.Err() != nil:
+		return rehearsal.Report{}, err
+	case err != nil: // the main result is still good
+		on(rehearsal.Event{At: time.Now(), Stage: rehearsal.StageRecovery, Text: "The second size did not work, so there is no estimate."})
+	default:
+		growth := pipeline.Compare(small.Migration, fewer, out.Migration, rows)
+		report.Growth = &rehearsal.Growth{
+			SmallerRows: fewer, Rows: rows, BlockedMs: ms(growth.Blocked), MigrationMs: ms(growth.Took),
+			BlockedMsPerMillion: ms(growth.BlockedPerMillion), MigrationMsPerMillion: ms(growth.TookPerMillion),
+		}
+	}
+	return report, nil
+}
+
+// enoughRows is the smallest table that tells us something about large ones.
+const enoughRows = 10_000
+
+// run does everything once, in a new sandbox.
+func (r Rehearser) run(ctx context.Context, spec rehearsal.Spec, rows int64, on func(pipeline.Event)) (_ pipeline.Outcome, err error) {
 	opts := docker.DefaultOptions()
 	opts.Owner = r.owner
 	opts.PostgresVersion = spec.Settings.PostgresVersion
-	on(rehearsal.Event{
-		At: time.Now(), Stage: rehearsal.StageSandbox, Text: fmt.Sprintf("Starting PostgreSQL %d in a sandbox.", opts.PostgresVersion),
-	})
 	box, err := docker.Start(ctx, r.engine, opts)
 	if err != nil {
-		return rehearsal.Report{}, fmt.Errorf("start the sandbox: %w", err)
+		return pipeline.Outcome{}, fmt.Errorf("start the sandbox: %w", err)
 	}
 	defer func() { err = errors.Join(err, box.Close(ctx)) }()
 
 	out, err := pipeline.Run(ctx, pipeline.Input{
 		AdminURL: box.AdminURL, MigratorURL: box.MigratorURL, Schema: spec.SchemaSQL, Migration: spec.MigrationSQL,
-		Rows: spec.Settings.Rows, TrafficRate: spec.Settings.TrafficRate, OneTransaction: spec.Settings.OneTransaction,
-		On: func(e pipeline.Event) { on(toEvent(e)) },
+		Rows: rows, TrafficRate: spec.Settings.TrafficRate, OneTransaction: spec.Settings.OneTransaction,
+		On: on,
 	})
 	var bad *pipeline.InputError
 	if errors.As(err, &bad) {
-		return rehearsal.Report{}, &rehearsal.UnusableError{Text: "This schema cannot be rehearsed: " + bad.Error()}
+		return out, &rehearsal.UnusableError{Text: "This schema cannot be rehearsed: " + bad.Error()}
 	}
 	if err != nil {
-		return rehearsal.Report{}, fmt.Errorf("rehearse: %w", err)
+		return out, fmt.Errorf("rehearse: %w", err)
 	}
-	return toReport(out), nil
+	return out, nil
 }
 
 func toEvent(e pipeline.Event) rehearsal.Event {

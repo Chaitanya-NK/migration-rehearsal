@@ -158,3 +158,40 @@ func TestFreshNamesFit(t *testing.T) {
 		t.Errorf("got %q and %q", first, second)
 	}
 }
+
+func TestSaferTypeChangeNeedsAFreeColumn(t *testing.T) {
+	change := func(facts Table, sql string) Plan {
+		t.Helper()
+		statements, err := runner.Split(sql)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var steps []runner.Step
+		for _, s := range statements {
+			steps = append(steps, runner.Step{Statement: s, Work: []runner.Work{{Table: "a", Read: 5000}}})
+		}
+		p, err := Safer(sql, steps, Facts{Tables: map[string]Table{"a": facts}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	const sql = "ALTER TABLE a ALTER COLUMN n TYPE bigint"
+	free := Table{Key: []string{"id"}, Columns: map[string]Column{"n": {}, "n_new": {}}}
+	if p := change(free, sql); !strings.Contains(p.SQL, "ADD COLUMN n_new1 bigint") || len(p.Advice) > 0 {
+		t.Errorf("got %+v", p)
+	}
+	for reason, facts := range map[string]Table{
+		"it is part of a key":   {Key: free.Key, Columns: map[string]Column{"n": {Fixed: "it is part of a key"}}},
+		"has no primary key":    {Columns: free.Columns},
+		"triggers of the table": {Key: free.Key, Columns: free.Columns, Triggers: true},
+	} {
+		if p := change(facts, sql); p.SQL != "" || len(p.Advice) != 1 || !strings.Contains(p.Advice[0].Text, reason) {
+			t.Errorf("got %+v, want advice because %s", p, reason)
+		}
+	}
+	// The new index is not in the facts, so we would lose it.
+	if p := change(free, "CREATE INDEX CONCURRENTLY i ON a (n); "+sql); p.SQL != "" || len(p.Advice) != 1 {
+		t.Errorf("got %+v, want only advice", p)
+	}
+}

@@ -226,6 +226,32 @@ type Finding struct {
 // FindingLevel defines model for Finding.Level.
 type FindingLevel string
 
+// Growth How the times grow with the table. Missing without settings.twoSizes.
+type Growth struct {
+	// BlockedMs The longest time in which others could not write
+	BlockedMs float64 `json:"blockedMs"`
+
+	// BlockedMsPerMillion For a million more rows. 0 if it stays the same.
+	BlockedMsPerMillion   float64 `json:"blockedMsPerMillion"`
+	MigrationMs           float64 `json:"migrationMs"`
+	MigrationMsPerMillion float64 `json:"migrationMsPerMillion"`
+
+	// Rows The size that the report is about
+	Rows int64 `json:"rows"`
+
+	// SmallerRows The size of the other run
+	SmallerRows int64 `json:"smallerRows"`
+}
+
+// Hint defines model for Hint.
+type Hint struct {
+	Line int `json:"line"`
+
+	// Mistake PostgreSQL would refuse this
+	Mistake bool   `json:"mistake"`
+	Text    string `json:"text"`
+}
+
 // LockReport defines model for LockReport.
 type LockReport struct {
 	BlocksReads  bool `json:"blocksReads"`
@@ -341,6 +367,9 @@ type RehearsalSettings struct {
 
 	// TrafficRate Requests per second
 	TrafficRate *int `json:"trafficRate,omitempty"`
+
+	// TwoSizes Run it with a fifth of the rows too, to see how the times grow. Needs 10000 rows.
+	TwoSizes *bool `json:"twoSizes,omitempty"`
 }
 
 // RehearsalStage defines model for RehearsalStage.
@@ -382,7 +411,10 @@ type RehearsalSummary struct {
 // Report defines model for Report.
 type Report struct {
 	// Findings The reasons for the verdict, worst first
-	Findings []Finding       `json:"findings"`
+	Findings []Finding `json:"findings"`
+
+	// Growth How the times grow with the table. Missing without settings.twoSizes.
+	Growth   *Growth         `json:"growth,omitempty"`
 	Requests []RequestReport `json:"requests"`
 
 	// Safer What we suggest to do instead. Missing if the migration is safe or does not work, and in old reports.
@@ -507,6 +539,12 @@ type WaitReport struct {
 	Table     string  `json:"table"`
 }
 
+// GetHintsJSONBody defines body for GetHints for application/json ContentType.
+type GetHintsJSONBody struct {
+	MigrationSql   string `json:"migrationSql"`
+	OneTransaction *bool  `json:"oneTransaction,omitempty"`
+}
+
 // ListRehearsalsParams defines parameters for ListRehearsals.
 type ListRehearsalsParams struct {
 	// Before Return only rehearsals older than this one. Use "next" from the previous page.
@@ -525,6 +563,9 @@ type WatchRehearsalParams struct {
 	// LastEventID Continue after this event. Browsers send it when they connect again.
 	LastEventID *int64 `json:"Last-Event-ID,omitempty"`
 }
+
+// GetHintsJSONRequestBody defines body for GetHints for application/json ContentType.
+type GetHintsJSONRequestBody GetHintsJSONBody
 
 // CreateRehearsalJSONRequestBody defines body for CreateRehearsal for application/json ContentType.
 type CreateRehearsalJSONRequestBody = NewRehearsal
@@ -603,6 +644,24 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 // The interface specification for the client above.
 type ClientInterface interface {
 
+	// GetHintsWithBody Say what a migration may do, before anybody runs it
+	//
+	// Reads the SQL only. It does not know the tables, and saves nothing.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/hints (the `GetHints` operationId).
+	GetHintsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetHints Say what a migration may do, before anybody runs it
+	//
+	// Reads the SQL only. It does not know the tables, and saves nothing.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/hints (the `GetHints` operationId).
+	GetHints(ctx context.Context, body GetHintsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetRehearsalStats Sum up the last 30 days
 	//
 	// Corresponds with GET /api/v1/rehearsal-stats (the `GetRehearsalStats` operationId).
@@ -664,6 +723,44 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /api/v1/system (the `GetSystemStatus` operationId).
 	GetSystemStatus(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
+
+// GetHintsWithBody Say what a migration may do, before anybody runs it
+//
+// Reads the SQL only. It does not know the tables, and saves nothing.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/hints (the `GetHints` operationId).
+func (c *Client) GetHintsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetHintsRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetHints Say what a migration may do, before anybody runs it
+//
+// Reads the SQL only. It does not know the tables, and saves nothing.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/hints (the `GetHints` operationId).
+func (c *Client) GetHints(ctx context.Context, body GetHintsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetHintsRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 // GetRehearsalStats Sum up the last 30 days
@@ -826,6 +923,46 @@ func (c *Client) GetSystemStatus(ctx context.Context, reqEditors ...RequestEdito
 		return nil, err
 	}
 	return c.Client.Do(req)
+}
+
+// NewGetHintsRequest calls the generic GetHints builder with application/json body
+func NewGetHintsRequest(server string, body GetHintsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewGetHintsRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewGetHintsRequestWithBody constructs an http.Request for the GetHints method, with any body, and a specified content type
+func NewGetHintsRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/hints"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
 }
 
 // NewGetRehearsalStatsRequest constructs an http.Request for the GetRehearsalStats method
@@ -1241,6 +1378,24 @@ func WithBaseURL(baseURL string) ClientOption {
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
 
+	// GetHintsWithBodyWithResponse Say what a migration may do, before anybody runs it
+	//
+	// Reads the SQL only. It does not know the tables, and saves nothing.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/hints (the `GetHints` operationId).
+	GetHintsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*GetHintsResponse, error)
+
+	// GetHintsWithResponse Say what a migration may do, before anybody runs it
+	//
+	// Reads the SQL only. It does not know the tables, and saves nothing.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/hints (the `GetHints` operationId).
+	GetHintsWithResponse(ctx context.Context, body GetHintsJSONRequestBody, reqEditors ...RequestEditorFn) (*GetHintsResponse, error)
+
 	// GetRehearsalStatsWithResponse Sum up the last 30 days
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -1318,6 +1473,58 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /api/v1/system (the `GetSystemStatus` operationId).
 	GetSystemStatusWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetSystemStatusResponse, error)
+}
+
+type GetHintsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Hints []Hint `json:"hints"`
+	}
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetHintsResponse) GetJSON200() *struct {
+	Hints []Hint `json:"hints"`
+} {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetHintsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetHintsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetHintsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetHintsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetHintsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
 }
 
 type GetRehearsalStatsResponse struct {
@@ -1745,6 +1952,36 @@ func (r GetSystemStatusResponse) ContentType() string {
 	return ""
 }
 
+// GetHintsWithBodyWithResponse Say what a migration may do, before anybody runs it
+//
+// Reads the SQL only. It does not know the tables, and saves nothing.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/hints (the `GetHints` operationId).
+func (c *ClientWithResponses) GetHintsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*GetHintsResponse, error) {
+	rsp, err := c.GetHintsWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetHintsResponse(rsp)
+}
+
+// GetHintsWithResponse Say what a migration may do, before anybody runs it
+//
+// Reads the SQL only. It does not know the tables, and saves nothing.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/hints (the `GetHints` operationId).
+func (c *ClientWithResponses) GetHintsWithResponse(ctx context.Context, body GetHintsJSONRequestBody, reqEditors ...RequestEditorFn) (*GetHintsResponse, error) {
+	rsp, err := c.GetHints(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetHintsResponse(rsp)
+}
+
 // GetRehearsalStatsWithResponse Sum up the last 30 days
 //
 // Returns a wrapper object for the known response body format(s).
@@ -1881,6 +2118,41 @@ func (c *ClientWithResponses) GetSystemStatusWithResponse(ctx context.Context, r
 		return nil, err
 	}
 	return ParseGetSystemStatusResponse(rsp)
+}
+
+// ParseGetHintsResponse parses an HTTP response from a GetHintsWithResponse call
+func ParseGetHintsResponse(rsp *http.Response) (*GetHintsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetHintsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Hints []Hint `json:"hints"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
 }
 
 // ParseGetRehearsalStatsResponse parses an HTTP response from a GetRehearsalStatsWithResponse call
