@@ -104,7 +104,13 @@ const earlier = {
   ...row({ name: "earlier" }),
   schemaSql: "CREATE TABLE a (n int);",
   migrationSql: "DROP TABLE a;",
-  settings: { postgresVersion: 16, rows: 1234, trafficRate: 300, oneTransaction: true },
+  settings: {
+    postgresVersion: 16,
+    rows: 1234,
+    trafficRate: 300,
+    oneTransaction: true,
+    safer: false,
+  },
 };
 
 test("runs an earlier rehearsal again with the same settings", async () => {

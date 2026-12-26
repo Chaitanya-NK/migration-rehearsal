@@ -26,11 +26,20 @@ func (s Rehearsals) Create(ctx context.Context, r rehearsal.Rehearsal) error {
 	if err != nil {
 		return fmt.Errorf("read rehearsal ID: %w", err)
 	}
+	var saferOf *uuid.UUID
+	if r.SaferOf != "" {
+		original, err := uuid.Parse(r.SaferOf)
+		if err != nil {
+			return fmt.Errorf("read the ID of the original: %w", err)
+		}
+		saferOf = &original
+	}
 	err = s.q.CreateRehearsal(ctx, dbgen.CreateRehearsalParams{
 		ID: id, Name: r.Name, Status: string(r.Status), SchemaSql: r.SchemaSQL, MigrationSql: r.MigrationSQL,
 		PostgresVersion: int32(r.Settings.PostgresVersion), //nolint:gosec // validated, so it is small
 		TrafficRate:     int32(r.Settings.TrafficRate),     //nolint:gosec // validated, so it is small
 		TableRows:       r.Settings.Rows, OneTransaction: r.Settings.OneTransaction, CreatedAt: r.CreatedAt,
+		Safer: r.Settings.Safer, SaferOf: saferOf,
 	})
 	if err != nil {
 		return fmt.Errorf("save rehearsal: %w", err)
@@ -51,7 +60,10 @@ func (s Rehearsals) Get(ctx context.Context, id string) (*rehearsal.Rehearsal, e
 	if err != nil {
 		return nil, fmt.Errorf("read rehearsal: %w", err)
 	}
-	r := toRehearsal(row)
+	r := toRehearsal(row.Rehearsal)
+	if row.SaferID != uuid.Nil {
+		r.SaferID = row.SaferID.String()
+	}
 	return &r, nil
 }
 
@@ -175,14 +187,19 @@ func (s Rehearsals) Events(ctx context.Context, id string, after int64) ([]rehea
 }
 
 func toRehearsal(row dbgen.Rehearsal) rehearsal.Rehearsal {
+	saferOf := ""
+	if row.SaferOf != nil {
+		saferOf = row.SaferOf.String()
+	}
 	return rehearsal.Rehearsal{
-		ID: row.ID.String(), Status: rehearsal.Status(row.Status), Verdict: rehearsal.Verdict(row.Verdict), Problem: row.Problem,
+		SaferOf: saferOf,
+		ID:      row.ID.String(), Status: rehearsal.Status(row.Status), Verdict: rehearsal.Verdict(row.Verdict), Problem: row.Problem,
 		LongestWaitMs: row.LongestWaitMs, CreatedAt: row.CreatedAt.UTC(), StartedAt: utc(row.StartedAt), FinishedAt: utc(row.FinishedAt),
 		Spec: rehearsal.Spec{
 			Name: row.Name, SchemaSQL: row.SchemaSql, MigrationSQL: row.MigrationSql,
 			Settings: rehearsal.Settings{
 				PostgresVersion: int(row.PostgresVersion), Rows: row.TableRows,
-				TrafficRate: int(row.TrafficRate), OneTransaction: row.OneTransaction,
+				TrafficRate: int(row.TrafficRate), OneTransaction: row.OneTransaction, Safer: row.Safer,
 			},
 		},
 	}

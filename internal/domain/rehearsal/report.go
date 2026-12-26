@@ -18,6 +18,21 @@ type Report struct {
 	Statements []StatementReport `json:"statements"`
 	Requests   []RequestReport   `json:"requests"`
 	Tables     []TableReport     `json:"tables"`
+	// Safer is missing if the migration is safe or does not work.
+	Safer *Safer `json:"safer,omitempty"`
+}
+
+// Safer is what we suggest to do instead.
+type Safer struct {
+	SQL     string `json:"sql"`     // empty if we could not write a safer version
+	Changes []Note `json:"changes"` // what is different
+	Advice  []Note `json:"advice"`  // what only a person can solve
+}
+
+// Note is about one line of the original migration, or about all of it if Line is 0.
+type Note struct {
+	Line int    `json:"line"`
+	Text string `json:"text"`
 }
 
 // LongestWaitMs is the slowest request during the migration.

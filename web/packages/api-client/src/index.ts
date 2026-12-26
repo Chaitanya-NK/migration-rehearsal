@@ -13,6 +13,7 @@ export type RehearsalStats = components["schemas"]["RehearsalStats"];
 export type RehearsalStatus = components["schemas"]["RehearsalStatus"];
 export type RehearsalSummary = components["schemas"]["RehearsalSummary"];
 export type Report = components["schemas"]["Report"];
+export type SaferVersion = components["schemas"]["SaferVersion"];
 export type Verdict = components["schemas"]["Verdict"];
 export type RehearsalQuery = NonNullable<paths["/api/v1/rehearsals"]["get"]["parameters"]["query"]>;
 export type Problem = components["schemas"]["Problem"];
@@ -90,6 +91,10 @@ export function createApiClient(options: ClientOptions = {}) {
     cancelRehearsal: async (id: string) =>
       unwrap<Rehearsal>(
         await http.POST("/api/v1/rehearsals/{id}/cancel", { params: { path: { id } } }),
+      ),
+    rehearseSafer: async (id: string) =>
+      unwrap<Rehearsal>(
+        await http.POST("/api/v1/rehearsals/{id}/safer", { params: { path: { id } } }),
       ),
     watchRehearsal: (id: string, watcher: Watcher) =>
       watch(`${options.baseUrl ?? ""}/api/v1/rehearsals/${encodeURIComponent(id)}/events`, watcher),

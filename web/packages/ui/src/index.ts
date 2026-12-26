@@ -5,9 +5,10 @@ export { Avatar } from "./components/kinetic/avatar";
 export { Badge, type BadgeProps } from "./components/kinetic/badge";
 export { Breadcrumb } from "./components/kinetic/breadcrumb";
 export { Button, buttonVariants } from "./components/kinetic/button";
-export { AreaChart, Sparkline } from "./components/kinetic/charts";
+export { AreaChart, LineChart, Sparkline } from "./components/kinetic/charts";
 export { CodeBlock } from "./components/kinetic/code-block";
 export { CodeEditor } from "./components/kinetic/code-editor";
+export { CopyButton } from "./components/kinetic/copy-button";
 export { DataList } from "./components/kinetic/data-list";
 export {
   Dialog,
@@ -19,6 +20,7 @@ export {
   Sheet,
   SheetContent,
 } from "./components/kinetic/dialog";
+export { DiffViewer } from "./components/kinetic/diff-viewer";
 export { FileDropzone, FileItem, formatBytes } from "./components/kinetic/file-dropzone";
 export { Field, Input } from "./components/kinetic/input";
 export { LoadingOverlay } from "./components/kinetic/loading-overlay";

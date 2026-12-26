@@ -68,6 +68,36 @@ func (s Rehearsals) Cancel(ctx context.Context, id string) (rehearsal.Rehearsal,
 	return r, nil
 }
 
+// CreateSafer rehearses the safer version of a rehearsal. Doing it twice is
+// harmless, but one that failed or was cancelled gets another chance.
+func (s Rehearsals) CreateSafer(ctx context.Context, id string) (rehearsal.Rehearsal, error) {
+	original, err := s.Get(ctx, id)
+	if err != nil {
+		return rehearsal.Rehearsal{}, err
+	}
+	if original.SaferID != "" {
+		existing, err := s.Get(ctx, original.SaferID)
+		if err != nil {
+			return rehearsal.Rehearsal{}, err
+		}
+		if existing.Status != rehearsal.Failed && existing.Status != rehearsal.Cancelled {
+			return existing, nil
+		}
+	}
+	report, err := s.Report(ctx, id)
+	if err != nil {
+		return rehearsal.Rehearsal{}, err
+	}
+	safer := original.SaferVersion(report, s.NewID(), s.Now())
+	if safer == nil {
+		return rehearsal.Rehearsal{}, apperr.New(apperr.KindConflict, "no_safer_version", "There is no safer version of this migration.")
+	}
+	if err := s.Store.Create(ctx, *safer); err != nil {
+		return rehearsal.Rehearsal{}, err
+	}
+	return *safer, nil
+}
+
 // statsDays is how far back Stats looks.
 const statsDays = 30
 

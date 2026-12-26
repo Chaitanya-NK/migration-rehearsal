@@ -115,6 +115,28 @@ paths:
               schema: { $ref: "#/components/schemas/Rehearsal" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/v1/rehearsals/{id}/safer:
+    post:
+      operationId: rehearseSafer
+      summary: Rehearse the safer version that a report suggests
+      description: |
+        Safe to repeat: it returns the rehearsal that exists already, unless that one failed or was cancelled.
+        New rehearsals do this by themselves, unless settings.safer is false.
+      tags: [rehearsals]
+      parameters:
+        - name: id
+          in: path
+          description: The original
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The rehearsal of the safer version
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rehearsal" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/v1/rehearsals/{id}/events:
     get:
       operationId: watchRehearsal
@@ -221,6 +243,10 @@ components:
           type: boolean
           description: Run the whole file in one transaction, as many migration tools do
           default: false
+        safer:
+          type: boolean
+          description: If the migration is not safe, write a safer version and rehearse that too
+          default: true
     RehearsalSummary:
       type: object
       required: [id, name, status, longestWaitMs, createdAt]
@@ -248,6 +274,14 @@ components:
             schemaSql: { type: string }
             migrationSql: { type: string }
             settings: { $ref: "#/components/schemas/RehearsalSettings" }
+            saferOf:
+              type: string
+              format: uuid
+              description: The original. Only if we wrote this migration ourselves, as a safer version.
+            saferId:
+              type: string
+              format: uuid
+              description: The latest rehearsal of a safer version. Missing if there is none.
     RehearsalStats:
       type: object
       required: [total, dangerous, longestWaitMs, longestWaitName, medianMs, perDay]
@@ -319,6 +353,27 @@ components:
         tables:
           type: array
           items: { $ref: "#/components/schemas/TableReport" }
+        safer: { $ref: "#/components/schemas/SaferVersion" }
+    SaferVersion:
+      type: object
+      description: What we suggest to do instead. Missing if the migration is safe or does not work, and in old reports.
+      required: [sql, changes, advice]
+      properties:
+        sql: { type: string, description: The whole new file. Empty if we could not write a safer version. }
+        changes:
+          type: array
+          description: What is different
+          items: { $ref: "#/components/schemas/Note" }
+        advice:
+          type: array
+          description: What only a person can solve
+          items: { $ref: "#/components/schemas/Note" }
+    Note:
+      type: object
+      required: [line, text]
+      properties:
+        line: { type: integer, description: In the original migration. 0 if it is about all of it. }
+        text: { type: string }
     Finding:
       type: object
       required: [level, statement, text]

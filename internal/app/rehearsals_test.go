@@ -19,6 +19,7 @@ import (
 type fakeRehearsals struct {
 	saved  []rehearsal.Rehearsal
 	events []rehearsal.Event
+	report *rehearsal.Report
 }
 
 func (f *fakeRehearsals) Create(_ context.Context, r rehearsal.Rehearsal) error {
@@ -29,6 +30,11 @@ func (f *fakeRehearsals) Create(_ context.Context, r rehearsal.Rehearsal) error 
 func (f *fakeRehearsals) Get(_ context.Context, id string) (*rehearsal.Rehearsal, error) {
 	for _, r := range f.saved {
 		if r.ID == id {
+			for _, other := range f.saved {
+				if other.SaferOf == id {
+					r.SaferID = other.ID
+				}
+			}
 			return &r, nil
 		}
 	}
@@ -73,7 +79,7 @@ func (f *fakeRehearsals) Events(_ context.Context, _ string, after int64) ([]reh
 }
 
 func (f *fakeRehearsals) Report(context.Context, string) (*rehearsal.Report, error) {
-	return nil, nil //nolint:nilnil // documented on the port
+	return f.report, nil
 }
 
 func newRehearsals() (app.Rehearsals, *fakeRehearsals) {
@@ -175,6 +181,50 @@ func TestCancelRehearsal(t *testing.T) {
 		if _, err := uc.Cancel(t.Context(), id); apperr.From(err).Code != code {
 			t.Errorf("Cancel(%s) = %v, want %s", id, err, code)
 		}
+	}
+}
+
+func TestCreateSafer(t *testing.T) {
+	uc, store := newRehearsals()
+	in := spec("DROP TABLE a")
+	in.Settings.OneTransaction, in.Settings.Rows = true, 7
+	original, err := uc.Create(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fails := func(id, code string) {
+		t.Helper()
+		if _, err := uc.CreateSafer(t.Context(), id); apperr.From(err).Code != code {
+			t.Errorf("CreateSafer(%s) = %v, want %s", id, err, code)
+		}
+	}
+	fails("nope", "rehearsal_not_found")
+	fails(original.ID, "report_not_found")
+	store.report = &rehearsal.Report{Verdict: rehearsal.VerdictSafe}
+	fails(original.ID, "no_safer_version")
+	store.report.Safer = &rehearsal.Safer{Advice: []rehearsal.Note{{Text: "Think."}}}
+	fails(original.ID, "no_safer_version")
+
+	store.report.Safer.SQL = "better"
+	first, err := uc.CreateSafer(t.Context(), original.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := first.Settings
+	if first.SaferOf != original.ID || first.MigrationSQL != "better" || first.SchemaSQL != original.SchemaSQL || first.Status != rehearsal.Queued ||
+		set.Rows != 7 || set.OneTransaction || set.Safer {
+		t.Errorf("CreateSafer() = %+v", first)
+	}
+	if again, err := uc.CreateSafer(t.Context(), original.ID); err != nil || again.ID != first.ID {
+		t.Errorf("the second time, CreateSafer() = %+v, %v", again, err)
+	}
+	fails(first.ID, "no_safer_version") // we do not improve our own version again
+
+	if _, err := uc.Cancel(t.Context(), first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := uc.CreateSafer(t.Context(), original.ID); err != nil || next.ID == first.ID {
+		t.Errorf("after a cancelled one, CreateSafer() = %+v, %v", next, err)
 	}
 }
 

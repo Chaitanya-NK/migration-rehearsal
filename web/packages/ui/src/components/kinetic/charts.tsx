@@ -225,14 +225,16 @@ export function LineChart<T extends Record<string, unknown>>({
     setHover(Math.max(0, Math.min(data.length - 1, Math.round((x / innerW) * (data.length - 1)))));
   };
 
+  // Only the lines that have a value here.
+  const shown = hover === null ? [] : series.map((s, j) => ({ ...s, color: s.color ?? chartPalette[j]!, at: data[hover]![s.key] })).filter((s) => s.at != null);
   const tip: ChartTip =
-    hover === null
+    hover === null || !shown.length
       ? null
       : {
           x: xAt(hover),
-          y: Math.min(...series.map((s) => yAt(Number(data[hover]![s.key] ?? 0)))),
+          y: Math.min(...shown.map((s) => yAt(Number(s.at)))),
           label: String(data[hover]![index]),
-          rows: series.map((s, j) => ({ name: s.name ?? s.key, value: format(Number(data[hover]![s.key] ?? 0)), color: s.color ?? chartPalette[j]! })),
+          rows: shown.map((s) => ({ name: s.name ?? s.key, value: format(Number(s.at)), color: s.color })),
         };
 
   return (
@@ -250,7 +252,8 @@ export function LineChart<T extends Record<string, unknown>>({
         <Axes ticks={4} max={max} w={w} h={height} format={format} labels={data.map((d) => String(d[index]))} xAt={xAt} />
         {highlight ? <rect x={xAt(highlight[0]) - 6} y={PAD.top} width={xAt(highlight[1]) - xAt(highlight[0]) + 12} height={innerH} rx={6} fill="var(--kn-foreground)" opacity={0.09} /> : null}
         {series.map((s, j) => {
-          const pts = data.map((d, i) => [xAt(i), yAt(Number(d[s.key] ?? 0))] as [number, number]);
+          const pts = data.flatMap((d, i) => (d[s.key] == null ? [] : [[xAt(i), yAt(Number(d[s.key]))] as [number, number]]));
+          if (!pts.length) return null;
           const line = path(pts, curved);
           const color = s.color ?? chartPalette[j];
           return (
@@ -263,8 +266,8 @@ export function LineChart<T extends Record<string, unknown>>({
         {hover !== null ? (
           <g>
             <line x1={xAt(hover)} x2={xAt(hover)} y1={PAD.top} y2={PAD.top + innerH} stroke="var(--kn-border-strong)" />
-            {series.map((s, j) => (
-              <circle key={s.key} cx={xAt(hover)} cy={yAt(Number(data[hover]![s.key] ?? 0))} r={4.5} fill="var(--kn-background)" stroke={s.color ?? chartPalette[j]} strokeWidth={2.2} />
+            {shown.map((s) => (
+              <circle key={s.key} cx={xAt(hover)} cy={yAt(Number(s.at))} r={4.5} fill="var(--kn-background)" stroke={s.color} strokeWidth={2.2} />
             ))}
           </g>
         ) : null}

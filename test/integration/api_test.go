@@ -163,7 +163,7 @@ func TestFilterAndStats(t *testing.T) {
 		if err != nil || job == nil {
 			t.Fatal(job, err)
 		}
-		if err := jobs.Finish(t.Context(), *job, report); err != nil {
+		if err := jobs.Finish(t.Context(), *job, report, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

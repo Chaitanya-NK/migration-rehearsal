@@ -254,6 +254,13 @@ type NewRehearsal struct {
 	Settings *RehearsalSettings `json:"settings,omitempty"`
 }
 
+// Note defines model for Note.
+type Note struct {
+	// Line In the original migration. 0 if it is about all of it.
+	Line int    `json:"line"`
+	Text string `json:"text"`
+}
+
 // Problem defines model for Problem.
 type Problem struct {
 	// Code Stable identifier that clients can branch on
@@ -277,8 +284,14 @@ type Rehearsal struct {
 	Name          string  `json:"name"`
 
 	// Problem Why there is no report. Only if the status is failed.
-	Problem   *string `json:"problem,omitempty"`
-	SchemaSql string  `json:"schemaSql"`
+	Problem *string `json:"problem,omitempty"`
+
+	// SaferId The latest rehearsal of a safer version. Missing if there is none.
+	SaferId *openapi_types.UUID `json:"saferId,omitempty"`
+
+	// SaferOf The original. Only if we wrote this migration ourselves, as a safer version.
+	SaferOf   *openapi_types.UUID `json:"saferOf,omitempty"`
+	SchemaSql string              `json:"schemaSql"`
 
 	// Settings Anything left out gets its default value
 	Settings  RehearsalSettings `json:"settings"`
@@ -324,6 +337,9 @@ type RehearsalSettings struct {
 	// Rows Rows in each table
 	Rows *int64 `json:"rows,omitempty"`
 
+	// Safer If the migration is not safe, write a safer version and rehearse that too
+	Safer *bool `json:"safer,omitempty"`
+
 	// TrafficRate Requests per second
 	TrafficRate *int `json:"trafficRate,omitempty"`
 }
@@ -367,8 +383,11 @@ type RehearsalSummary struct {
 // Report defines model for Report.
 type Report struct {
 	// Findings The reasons for the verdict, worst first
-	Findings   []Finding         `json:"findings"`
-	Requests   []RequestReport   `json:"requests"`
+	Findings []Finding       `json:"findings"`
+	Requests []RequestReport `json:"requests"`
+
+	// Safer What we suggest to do instead. Missing if the migration is safe or does not work, and in old reports.
+	Safer      *SaferVersion     `json:"safer,omitempty"`
 	Statements []StatementReport `json:"statements"`
 	Tables     []TableReport     `json:"tables"`
 	Verdict    Verdict           `json:"verdict"`
@@ -392,6 +411,18 @@ type RequestReport struct {
 
 // RequestReportKind defines model for RequestReport.Kind.
 type RequestReportKind string
+
+// SaferVersion What we suggest to do instead. Missing if the migration is safe or does not work, and in old reports.
+type SaferVersion struct {
+	// Advice What only a person can solve
+	Advice []Note `json:"advice"`
+
+	// Changes What is different
+	Changes []Note `json:"changes"`
+
+	// Sql The whole new file. Empty if we could not write a safer version.
+	Sql string `json:"sql"`
+}
 
 // StatementReport defines model for StatementReport.
 type StatementReport struct {
@@ -522,6 +553,9 @@ type ServerInterface interface {
 	// GetReport Read the report of a finished rehearsal
 	// (GET /api/v1/rehearsals/{id}/report)
 	GetReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// RehearseSafer Rehearse the safer version that a report suggests
+	// (POST /api/v1/rehearsals/{id}/safer)
+	RehearseSafer(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetSystemStatus Report whether each part of the service is working
 	// (GET /api/v1/system)
 	GetSystemStatus(w http.ResponseWriter, r *http.Request)
@@ -569,6 +603,12 @@ func (_ Unimplemented) WatchRehearsal(w http.ResponseWriter, r *http.Request, id
 // GetReport Read the report of a finished rehearsal
 // (GET /api/v1/rehearsals/{id}/report)
 func (_ Unimplemented) GetReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RehearseSafer Rehearse the safer version that a report suggests
+// (POST /api/v1/rehearsals/{id}/safer)
+func (_ Unimplemented) RehearseSafer(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -815,6 +855,32 @@ func (siw *ServerInterfaceWrapper) GetReport(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// RehearseSafer operation middleware
+func (siw *ServerInterfaceWrapper) RehearseSafer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RehearseSafer(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetSystemStatus operation middleware
 func (siw *ServerInterfaceWrapper) GetSystemStatus(w http.ResponseWriter, r *http.Request) {
 
@@ -960,6 +1026,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/rehearsals/{id}/cancel", wrapper.CancelRehearsal)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/rehearsals/{id}/safer", wrapper.RehearseSafer)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/rehearsals/{id}/events", wrapper.WatchRehearsal)
@@ -1275,6 +1344,45 @@ func (response GetReportdefaultApplicationProblemPlusJSONResponse) VisitGetRepor
 	return err
 }
 
+type RehearseSaferRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type RehearseSaferResponseObject interface {
+	VisitRehearseSaferResponse(w http.ResponseWriter) error
+}
+
+type RehearseSafer200JSONResponse Rehearsal
+
+func (response RehearseSafer200JSONResponse) VisitRehearseSaferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RehearseSaferdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RehearseSaferdefaultApplicationProblemPlusJSONResponse) VisitRehearseSaferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSystemStatusRequestObject struct {
 }
 
@@ -1336,6 +1444,9 @@ type StrictServerInterface interface {
 	// GetReport Read the report of a finished rehearsal
 	// (GET /api/v1/rehearsals/{id}/report)
 	GetReport(ctx context.Context, request GetReportRequestObject) (GetReportResponseObject, error)
+	// RehearseSafer Rehearse the safer version that a report suggests
+	// (POST /api/v1/rehearsals/{id}/safer)
+	RehearseSafer(ctx context.Context, request RehearseSaferRequestObject) (RehearseSaferResponseObject, error)
 	// GetSystemStatus Report whether each part of the service is working
 	// (GET /api/v1/system)
 	GetSystemStatus(ctx context.Context, request GetSystemStatusRequestObject) (GetSystemStatusResponseObject, error)
@@ -1562,6 +1673,32 @@ func (sh *strictHandler) GetReport(w http.ResponseWriter, r *http.Request, id op
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetReportResponseObject); ok {
 		if err := validResponse.VisitGetReportResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RehearseSafer operation middleware
+func (sh *strictHandler) RehearseSafer(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RehearseSaferRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RehearseSafer(ctx, request.(RehearseSaferRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RehearseSafer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RehearseSaferResponseObject); ok {
+		if err := validResponse.VisitRehearseSaferResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

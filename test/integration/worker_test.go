@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -78,7 +79,7 @@ func TestJobQueue(t *testing.T) {
 	for what, err := range map[string]error{
 		"Extend":  jobs.Extend(ctx, *lost, time.Minute),
 		"Release": jobs.Release(ctx, *lost, 0, 0),
-		"Finish":  jobs.Finish(ctx, *lost, rehearsal.Report{Verdict: rehearsal.VerdictSafe}),
+		"Finish":  jobs.Finish(ctx, *lost, rehearsal.Report{Verdict: rehearsal.VerdictSafe}, lost.SaferVersion(rehearsal.Report{Safer: &rehearsal.Safer{SQL: "x"}}, uuid.NewString(), time.Now())),
 		"Fail":    jobs.Fail(ctx, *lost, "too late"),
 	} {
 		if !errors.Is(err, app.ErrJobGone) {
@@ -97,7 +98,7 @@ func TestJobQueue(t *testing.T) {
 	}
 	two = claim("a", time.Minute)
 	if err := errors.Join(
-		jobs.Finish(ctx, *one, rehearsal.Report{Verdict: rehearsal.VerdictRisky, Tables: []rehearsal.TableReport{{Name: "t", Rows: 3}}}),
+		jobs.Finish(ctx, *one, rehearsal.Report{Verdict: rehearsal.VerdictRisky, Tables: []rehearsal.TableReport{{Name: "t", Rows: 3}}}, nil),
 		jobs.Fail(ctx, *two, "Bad schema."),
 	); err != nil {
 		t.Fatal(err)
@@ -162,6 +163,7 @@ func startWorker(t *testing.T, engine *docker.Engine, pool *pgxpool.Pool, id str
 		stopped <- app.Worker{
 			Jobs: postgres.NewJobs(pool), Rehearser: rehearser.New(engine, id), Log: slog.New(slog.DiscardHandler), ID: id,
 			Poll: 50 * time.Millisecond, Lease: 10 * time.Second, Limit: 5 * time.Minute,
+			Now: time.Now, NewID: func() string { return uuid.Must(uuid.NewV7()).String() },
 		}.Run(ctx)
 	}()
 	t.Cleanup(func() {
@@ -283,7 +285,7 @@ func TestRehearsalFromStartToFinish(t *testing.T) {
 		}
 		return res.JSON201.Id
 	}
-	good := create(string(schema), "CREATE INDEX ON orders (status)")
+	good := create(string(schema), "CREATE INDEX orders_status_idx ON orders (status)")
 	bad := create("CREATE TABLE a (spot point NOT NULL)", "DROP TABLE a")
 
 	startWorker(t, engine, pool, uuid.NewString())
@@ -315,6 +317,24 @@ func TestRehearsalFromStartToFinish(t *testing.T) {
 	}
 	if locks := report.Statements[0].Locks; len(locks) != 1 || locks[0].Mode != "SHARE" || !locks[0].BlocksWrites || locks[0].BlocksReads {
 		t.Errorf("locks = %+v", locks)
+	}
+
+	// The worker went on with a safer version, which is not in the list.
+	if report.Safer == nil || !strings.Contains(report.Safer.Sql, "CREATE INDEX CONCURRENTLY orders_status_idx ON orders (status);") {
+		t.Fatalf("safer = %+v", report.Safer)
+	}
+	safer := wait(good).SaferId
+	if safer == nil {
+		t.Fatal("the original does not know its safer version")
+	}
+	if r := wait(*safer); r.Verdict == nil || *r.Verdict != "safe" || r.SaferOf == nil || *r.SaferOf != good || r.MigrationSql != report.Safer.Sql {
+		t.Errorf("the safer version ended as %+v", r)
+	}
+	if again, err := client.RehearseSaferWithResponse(t.Context(), good); err != nil || again.JSON200 == nil || again.JSON200.Id != *safer {
+		t.Errorf("asking for the safer version again: %s, %v", again.Body, err)
+	}
+	if list, err := client.ListRehearsalsWithResponse(t.Context(), nil); err != nil || len(list.JSON200.Items) != 2 {
+		t.Errorf("the list = %s, %v; want only what the user asked for", list.Body, err)
 	}
 
 	if r := wait(bad); r.Status != "failed" || r.Problem == nil || *r.Problem !=

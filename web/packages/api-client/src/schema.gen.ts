@@ -93,6 +93,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rehearsals/{id}/safer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rehearse the safer version that a report suggests
+         * @description Safe to repeat: it returns the rehearsal that exists already, unless that one failed or was cancelled.
+         *     New rehearsals do this by themselves, unless settings.safer is false.
+         */
+        post: operations["rehearseSafer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rehearsals/{id}/events": {
         parameters: {
             query?: never;
@@ -187,6 +208,11 @@ export interface components {
              * @default false
              */
             oneTransaction: boolean;
+            /**
+             * @description If the migration is not safe, write a safer version and rehearse that too
+             * @default true
+             */
+            safer: boolean;
         };
         RehearsalSummary: {
             /** Format: uuid */
@@ -212,6 +238,16 @@ export interface components {
             schemaSql: string;
             migrationSql: string;
             settings: components["schemas"]["RehearsalSettings"];
+            /**
+             * Format: uuid
+             * @description The original. Only if we wrote this migration ourselves, as a safer version.
+             */
+            saferOf?: string;
+            /**
+             * Format: uuid
+             * @description The latest rehearsal of a safer version. Missing if there is none.
+             */
+            saferId?: string;
         };
         RehearsalStats: {
             total: number;
@@ -269,6 +305,21 @@ export interface components {
             statements: components["schemas"]["StatementReport"][];
             requests: components["schemas"]["RequestReport"][];
             tables: components["schemas"]["TableReport"][];
+            safer?: components["schemas"]["SaferVersion"];
+        };
+        /** @description What we suggest to do instead. Missing if the migration is safe or does not work, and in old reports. */
+        SaferVersion: {
+            /** @description The whole new file. Empty if we could not write a safer version. */
+            sql: string;
+            /** @description What is different */
+            changes: components["schemas"]["Note"][];
+            /** @description What only a person can solve */
+            advice: components["schemas"]["Note"][];
+        };
+        Note: {
+            /** @description In the original migration. 0 if it is about all of it. */
+            line: number;
+            text: string;
         };
         Finding: {
             /** @enum {string} */
@@ -519,6 +570,30 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The cancelled rehearsal */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rehearsal"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    rehearseSafer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The original */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rehearsal of the safer version */
             200: {
                 headers: {
                     [name: string]: unknown;

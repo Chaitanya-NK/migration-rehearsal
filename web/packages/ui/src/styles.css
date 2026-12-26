@@ -18,3 +18,10 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* The font joins >= and -- into one symbol, which is confusing in SQL. */
+.font-mono,
+pre,
+code {
+  font-variant-ligatures: none;
+}

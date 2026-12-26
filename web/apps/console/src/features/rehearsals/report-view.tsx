@@ -1,24 +1,21 @@
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import type { Rehearsal, Report } from "@rehearsal/api-client";
 import { Accordion, AccordionItem, Alert, CodeBlock, DataList, StatCard } from "@rehearsal/ui";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
 import { Card } from "@/lib/card";
 import { count, duration, exactTime } from "@/lib/format";
 import { LockTimeline } from "./lock-timeline";
 import { type Entry, longestWait, toEntries, toHeadline, toMarkedLines } from "./report";
+import { SaferCard } from "./safer-card";
 import { StatusBadge } from "./status-badge";
+import { useReport } from "./use-report";
 
 const tones = { dangerous: "danger", risky: "warning", safe: "success" } as const;
 
+type ReportViewProps = { rehearsal: Rehearsal; onCompare: () => void };
+
 /** The report of a rehearsal, or the reason why there is none. */
-export function ReportView({ rehearsal }: { rehearsal: Rehearsal }) {
-  const { data: report, error } = useQuery({
-    queryKey: ["report", rehearsal.id],
-    queryFn: ({ signal }) => api.report(rehearsal.id, signal),
-    enabled: rehearsal.status === "finished",
-    staleTime: Infinity, // a report never changes
-  });
+export function ReportView({ rehearsal, onCompare }: ReportViewProps) {
+  const { data: report, error } = useReport(rehearsal);
 
   if (rehearsal.status !== "finished") return <NoReport rehearsal={rehearsal} />;
   if (error) {
@@ -28,10 +25,10 @@ export function ReportView({ rehearsal }: { rehearsal: Rehearsal }) {
       </Alert>
     );
   }
-  return report ? <Loaded rehearsal={rehearsal} report={report} /> : null;
+  return report ? <Loaded rehearsal={rehearsal} report={report} onCompare={onCompare} /> : null;
 }
 
-function Loaded({ rehearsal, report }: { rehearsal: Rehearsal; report: Report }) {
+function Loaded({ rehearsal, report, onCompare }: ReportViewProps & { report: Report }) {
   const headline = toHeadline(report);
   const entries = toEntries(report);
   const [open, setOpen] = useState(() =>
@@ -48,6 +45,9 @@ function Loaded({ rehearsal, report }: { rehearsal: Rehearsal; report: Report })
       <Alert tone={tones[report.verdict]} title={headline.title}>
         {headline.text}
       </Alert>
+      {report.safer && !rehearsal.saferOf ? (
+        <SaferCard original={rehearsal} plan={report.safer} onCompare={onCompare} />
+      ) : null}
       <LockTimeline report={report} onOpen={show} />
       <Numbers report={report} />
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -213,16 +213,16 @@ function Conditions({ rehearsal, report }: { rehearsal: Rehearsal; report: Repor
 }
 
 /** Says why a rehearsal that is over has no report. */
-export function NoReport({ rehearsal }: { rehearsal: Rehearsal }) {
+export function NoReport({ rehearsal, action }: { rehearsal: Rehearsal; action?: ReactNode }) {
   if (rehearsal.status === "cancelled") {
     return (
-      <Alert tone="info" title="This rehearsal was cancelled" className="w-full">
+      <Alert tone="info" title="This rehearsal was cancelled" className="w-full" action={action}>
         Its throwaway database is gone, and there is no verdict.
       </Alert>
     );
   }
   return (
-    <Alert tone="danger" title="This rehearsal has no result" className="w-full">
+    <Alert tone="danger" title="This rehearsal has no result" className="w-full" action={action}>
       {rehearsal.problem}
     </Alert>
   );

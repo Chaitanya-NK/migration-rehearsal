@@ -28,11 +28,12 @@ type Settings struct {
 	Rows            int64 // in each table
 	TrafficRate     int   // requests per second
 	OneTransaction  bool
+	Safer           bool // rehearse a safer version too, if this one is not safe
 }
 
 // DefaultSettings are used for everything that the user leaves out.
 func DefaultSettings() Settings {
-	return Settings{PostgresVersion: 17, Rows: 100_000, TrafficRate: 200}
+	return Settings{PostgresVersion: 17, Rows: 100_000, TrafficRate: 200, Safer: true}
 }
 
 // Spec is what a user asks us to rehearse.
@@ -53,9 +54,24 @@ type Rehearsal struct {
 	// LongestWaitMs is from the report. It is 0 if the migration was too quick to
 	// meet any request.
 	LongestWaitMs float64
+	SaferOf       string // the ID of the original, if we wrote this one ourselves
+	SaferID       string // the ID of the latest safer version, if there is one
 	CreatedAt     time.Time
 	StartedAt     *time.Time
 	FinishedAt    *time.Time
+}
+
+// SaferVersion returns the rehearsal of the safer version in a report, with the
+// same data and traffic. It returns nil if the report has none.
+func (r Rehearsal) SaferVersion(report Report, id string, now time.Time) *Rehearsal {
+	if report.Safer == nil || report.Safer.SQL == "" || r.SaferOf != "" {
+		return nil
+	}
+	spec := r.Spec
+	spec.MigrationSQL = report.Safer.SQL
+	spec.Settings.OneTransaction = false // it would bring the long locks back
+	spec.Settings.Safer = false
+	return &Rehearsal{Spec: spec, ID: id, Status: Queued, SaferOf: r.ID, CreatedAt: now.UTC()}
 }
 
 // Filter chooses rehearsals from a list. An empty field allows everything.

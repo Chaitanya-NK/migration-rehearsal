@@ -12,6 +12,7 @@ import (
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/docker"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/pipeline"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/rewrite"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/verdict"
 )
@@ -118,7 +119,22 @@ func toReport(out pipeline.Outcome) rehearsal.Report {
 	for _, t := range out.Tables {
 		report.Tables = append(report.Tables, rehearsal.TableReport{Name: t.Table, Rows: t.Rows})
 	}
+	report.Safer = toSafer(out.Safer)
 	return report
+}
+
+func toSafer(plan rewrite.Plan) *rehearsal.Safer {
+	if plan.SQL == "" && len(plan.Advice) == 0 {
+		return nil
+	}
+	notes := func(in []rewrite.Note) []rehearsal.Note {
+		out := make([]rehearsal.Note, 0, len(in))
+		for _, n := range in {
+			out = append(out, rehearsal.Note{Line: n.Line, Text: n.Text})
+		}
+		return out
+	}
+	return &rehearsal.Safer{SQL: plan.SQL, Changes: notes(plan.Changes), Advice: notes(plan.Advice)}
 }
 
 func toTroubles(troubles []verdict.Trouble) []rehearsal.Trouble {

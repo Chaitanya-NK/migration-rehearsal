@@ -16,10 +16,19 @@ import (
 )
 
 // Jobs implements app.JobQueue.
-type Jobs struct{ q *dbgen.Queries }
+type Jobs struct {
+	db beginner
+	q  *dbgen.Queries
+}
+
+// beginner is a pool or a transaction.
+type beginner interface {
+	dbgen.DBTX
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
 
 // NewJobs returns a queue that uses db.
-func NewJobs(db dbgen.DBTX) Jobs { return Jobs{q: dbgen.New(db)} }
+func NewJobs(db beginner) Jobs { return Jobs{db: db, q: dbgen.New(db)} }
 
 // Claim takes the oldest free job, or returns nil when there is none.
 func (j Jobs) Claim(ctx context.Context, workerID string, lease time.Duration) (*app.Job, error) {
@@ -74,17 +83,23 @@ func (j Jobs) Append(ctx context.Context, job app.Job, event rehearsal.Event) er
 	return stillOurs("save the event", n, err)
 }
 
-// Finish saves the report and removes the job.
-func (j Jobs) Finish(ctx context.Context, job app.Job, report rehearsal.Report) error {
+// Finish saves the report, removes the job, and creates the next rehearsal, if
+// there is one. It does all of it or nothing.
+func (j Jobs) Finish(ctx context.Context, job app.Job, report rehearsal.Report, next *rehearsal.Rehearsal) error {
 	document, err := json.Marshal(report)
 	if err != nil {
 		return fmt.Errorf("write the report: %w", err)
 	}
-	n, err := j.q.FinishJob(ctx, dbgen.FinishJobParams{
-		ID: uuid.MustParse(job.ID), WorkerID: job.WorkerID, Attempt: attempt(job.Attempt),
-		Report: document, Verdict: string(report.Verdict), LongestWaitMs: report.LongestWaitMs(),
+	return pgx.BeginFunc(ctx, j.db, func(tx pgx.Tx) error { //nolint:wrapcheck // the errors inside say what happened
+		n, err := j.q.WithTx(tx).FinishJob(ctx, dbgen.FinishJobParams{
+			ID: uuid.MustParse(job.ID), WorkerID: job.WorkerID, Attempt: attempt(job.Attempt),
+			Report: document, Verdict: string(report.Verdict), LongestWaitMs: report.LongestWaitMs(),
+		})
+		if err := stillOurs("save the report", n, err); err != nil || next == nil {
+			return err
+		}
+		return NewRehearsals(tx).Create(ctx, *next)
 	})
-	return stillOurs("save the report", n, err)
 }
 
 // Fail records why there is no report, and removes the job.

@@ -253,6 +253,13 @@ type NewRehearsal struct {
 	Settings *RehearsalSettings `json:"settings,omitempty"`
 }
 
+// Note defines model for Note.
+type Note struct {
+	// Line In the original migration. 0 if it is about all of it.
+	Line int    `json:"line"`
+	Text string `json:"text"`
+}
+
 // Problem defines model for Problem.
 type Problem struct {
 	// Code Stable identifier that clients can branch on
@@ -276,8 +283,14 @@ type Rehearsal struct {
 	Name          string  `json:"name"`
 
 	// Problem Why there is no report. Only if the status is failed.
-	Problem   *string `json:"problem,omitempty"`
-	SchemaSql string  `json:"schemaSql"`
+	Problem *string `json:"problem,omitempty"`
+
+	// SaferId The latest rehearsal of a safer version. Missing if there is none.
+	SaferId *openapi_types.UUID `json:"saferId,omitempty"`
+
+	// SaferOf The original. Only if we wrote this migration ourselves, as a safer version.
+	SaferOf   *openapi_types.UUID `json:"saferOf,omitempty"`
+	SchemaSql string              `json:"schemaSql"`
 
 	// Settings Anything left out gets its default value
 	Settings  RehearsalSettings `json:"settings"`
@@ -323,6 +336,9 @@ type RehearsalSettings struct {
 	// Rows Rows in each table
 	Rows *int64 `json:"rows,omitempty"`
 
+	// Safer If the migration is not safe, write a safer version and rehearse that too
+	Safer *bool `json:"safer,omitempty"`
+
 	// TrafficRate Requests per second
 	TrafficRate *int `json:"trafficRate,omitempty"`
 }
@@ -366,8 +382,11 @@ type RehearsalSummary struct {
 // Report defines model for Report.
 type Report struct {
 	// Findings The reasons for the verdict, worst first
-	Findings   []Finding         `json:"findings"`
-	Requests   []RequestReport   `json:"requests"`
+	Findings []Finding       `json:"findings"`
+	Requests []RequestReport `json:"requests"`
+
+	// Safer What we suggest to do instead. Missing if the migration is safe or does not work, and in old reports.
+	Safer      *SaferVersion     `json:"safer,omitempty"`
 	Statements []StatementReport `json:"statements"`
 	Tables     []TableReport     `json:"tables"`
 	Verdict    Verdict           `json:"verdict"`
@@ -391,6 +410,18 @@ type RequestReport struct {
 
 // RequestReportKind defines model for RequestReport.Kind.
 type RequestReportKind string
+
+// SaferVersion What we suggest to do instead. Missing if the migration is safe or does not work, and in old reports.
+type SaferVersion struct {
+	// Advice What only a person can solve
+	Advice []Note `json:"advice"`
+
+	// Changes What is different
+	Changes []Note `json:"changes"`
+
+	// Sql The whole new file. Empty if we could not write a safer version.
+	Sql string `json:"sql"`
+}
 
 // StatementReport defines model for StatementReport.
 type StatementReport struct {
@@ -621,6 +652,14 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v1/rehearsals/{id}/report (the `GetReport` operationId).
 	GetReport(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// RehearseSafer Rehearse the safer version that a report suggests
+	//
+	// Safe to repeat: it returns the rehearsal that exists already, unless that one failed or was cancelled.
+	// New rehearsals do this by themselves, unless settings.safer is false.
+	//
+	// Corresponds with POST /api/v1/rehearsals/{id}/safer (the `RehearseSafer` operationId).
+	RehearseSafer(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetSystemStatus Report whether each part of the service is working
 	//
 	// Corresponds with GET /api/v1/system (the `GetSystemStatus` operationId).
@@ -746,6 +785,24 @@ func (c *Client) WatchRehearsal(ctx context.Context, id openapi_types.UUID, para
 // Corresponds with GET /api/v1/rehearsals/{id}/report (the `GetReport` operationId).
 func (c *Client) GetReport(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetReportRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RehearseSafer Rehearse the safer version that a report suggests
+//
+// Safe to repeat: it returns the rehearsal that exists already, unless that one failed or was cancelled.
+// New rehearsals do this by themselves, unless settings.safer is false.
+//
+// Corresponds with POST /api/v1/rehearsals/{id}/safer (the `RehearseSafer` operationId).
+func (c *Client) RehearseSafer(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRehearseSaferRequest(c.Server, id)
 	if err != nil {
 		return nil, err
 	}
@@ -1079,6 +1136,40 @@ func NewGetReportRequest(server string, id openapi_types.UUID) (*http.Request, e
 	return req, nil
 }
 
+// NewRehearseSaferRequest constructs an http.Request for the RehearseSafer method
+func NewRehearseSaferRequest(server string, id openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/rehearsals/" + pathParam0 + "/safer"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetSystemStatusRequest constructs an http.Request for the GetSystemStatus method
 func NewGetSystemStatusRequest(server string) (*http.Request, error) {
 	var err error
@@ -1210,6 +1301,16 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /api/v1/rehearsals/{id}/report (the `GetReport` operationId).
 	GetReportWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetReportResponse, error)
+
+	// RehearseSaferWithResponse Rehearse the safer version that a report suggests
+	//
+	// Safe to repeat: it returns the rehearsal that exists already, unless that one failed or was cancelled.
+	// New rehearsals do this by themselves, unless settings.safer is false.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/rehearsals/{id}/safer (the `RehearseSafer` operationId).
+	RehearseSaferWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*RehearseSaferResponse, error)
 
 	// GetSystemStatusWithResponse Report whether each part of the service is working
 	//
@@ -1548,6 +1649,54 @@ func (r GetReportResponse) ContentType() string {
 	return ""
 }
 
+type RehearseSaferResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Rehearsal
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RehearseSaferResponse) GetJSON200() *Rehearsal {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r RehearseSaferResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RehearseSaferResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RehearseSaferResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RehearseSaferResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RehearseSaferResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetSystemStatusResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -1703,6 +1852,22 @@ func (c *ClientWithResponses) GetReportWithResponse(ctx context.Context, id open
 		return nil, err
 	}
 	return ParseGetReportResponse(rsp)
+}
+
+// RehearseSaferWithResponse Rehearse the safer version that a report suggests
+//
+// Safe to repeat: it returns the rehearsal that exists already, unless that one failed or was cancelled.
+// New rehearsals do this by themselves, unless settings.safer is false.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/rehearsals/{id}/safer (the `RehearseSafer` operationId).
+func (c *ClientWithResponses) RehearseSaferWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*RehearseSaferResponse, error) {
+	rsp, err := c.RehearseSafer(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRehearseSaferResponse(rsp)
 }
 
 // GetSystemStatusWithResponse Report whether each part of the service is working
@@ -1925,6 +2090,39 @@ func ParseGetReportResponse(rsp *http.Response) (*GetReportResponse, error) {
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest Report
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRehearseSaferResponse parses an HTTP response from a RehearseSaferWithResponse call
+func ParseRehearseSaferResponse(rsp *http.Response) (*RehearseSaferResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RehearseSaferResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Rehearsal
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

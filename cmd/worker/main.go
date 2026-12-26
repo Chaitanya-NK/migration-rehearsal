@@ -8,6 +8,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/docker"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/postgres"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/rehearser"
@@ -52,6 +54,7 @@ func run(ctx context.Context) error {
 	worker := app.Worker{
 		Jobs: postgres.NewJobs(pool), Rehearser: rehearser.New(engine, cfg.ID), Log: log, ID: cfg.ID,
 		Poll: 2 * time.Second, Lease: 30 * time.Second, Limit: 20 * time.Minute,
+		Now: time.Now, NewID: func() string { return uuid.Must(uuid.NewV7()).String() },
 	}
 	beating := make(chan error, 1)
 	go func() { beating <- heartbeat.Run(ctx) }()
