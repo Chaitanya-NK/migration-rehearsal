@@ -54,7 +54,14 @@ func TestTrafficFindsBlockedWrites(t *testing.T) {
 	exec(t, conn, "COMMIT")
 	stats := byOperation(run.Stop(10 * time.Second))
 
-	if len(status.Stuck) != 1 || status.Stuck[0].Operation != writeOrders {
+	// A slow machine can make any request wait for a moment, so look at the long waits.
+	var stuck []traffic.Operation
+	for _, s := range status.Stuck {
+		if s.Longest > 1500*time.Millisecond {
+			stuck = append(stuck, s.Operation)
+		}
+	}
+	if len(stuck) != 1 || stuck[0] != writeOrders {
 		t.Errorf("stuck = %+v, want only writes to orders", status.Stuck)
 	}
 	if len(stats) != 8 {

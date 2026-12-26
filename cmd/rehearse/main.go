@@ -20,7 +20,7 @@ import (
 const usage = `Usage: rehearse <command>
 
 Commands:
-  run       Rehearse a migration under traffic, and show what it locks
+  run       Rehearse a migration under traffic, and say whether it is safe
   sandbox   Start a throwaway PostgreSQL to explore, until you press Ctrl+C
   status    Show whether the service is working
   version   Print the version of this program
