@@ -7,6 +7,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/system"
 )
 
@@ -24,4 +25,14 @@ type HeartbeatStore interface {
 	// Latest returns nil when no worker has reported.
 	Latest(ctx context.Context) (*system.Heartbeat, error)
 	DeleteBefore(ctx context.Context, t time.Time) (int64, error)
+}
+
+// RehearsalStore keeps the rehearsals.
+type RehearsalStore interface {
+	Create(ctx context.Context, r rehearsal.Rehearsal) error
+	// Get returns nil when there is no such rehearsal.
+	Get(ctx context.Context, id string) (*rehearsal.Rehearsal, error)
+	// List returns the newest first, and only those older than before. An empty
+	// before means all of them. It leaves out the SQL, which can be large.
+	List(ctx context.Context, before string, limit int) ([]rehearsal.Rehearsal, error)
 }

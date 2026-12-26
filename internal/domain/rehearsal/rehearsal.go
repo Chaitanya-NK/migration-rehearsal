@@ -1,0 +1,84 @@
+// Package rehearsal holds the rules for what may be rehearsed.
+package rehearsal
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// Status says how far a rehearsal has come.
+type Status string
+
+// The life of a rehearsal. Finished means that there is a report, whatever the
+// verdict is. Failed means that we could not make one.
+const (
+	Queued    Status = "queued"
+	Running   Status = "running"
+	Finished  Status = "finished"
+	Failed    Status = "failed"
+	Cancelled Status = "cancelled"
+)
+
+// Settings describe the sandbox and the traffic.
+type Settings struct {
+	PostgresVersion int
+	Rows            int64 // in each table
+	TrafficRate     int   // requests per second
+	OneTransaction  bool
+}
+
+// DefaultSettings are used for everything that the user leaves out.
+func DefaultSettings() Settings {
+	return Settings{PostgresVersion: 17, Rows: 100_000, TrafficRate: 200}
+}
+
+// Spec is what a user asks us to rehearse.
+type Spec struct {
+	Name         string
+	SchemaSQL    string // the schema before the migration
+	MigrationSQL string
+	Settings     Settings
+}
+
+// Rehearsal is one request, and what became of it.
+type Rehearsal struct {
+	Spec
+	ID        string
+	Status    Status
+	CreatedAt time.Time
+}
+
+const (
+	maxName      = 100
+	maxSchema    = 20 << 20
+	maxMigration = 1 << 20
+	maxRows      = 5_000_000
+	maxTraffic   = 1000
+)
+
+// Validate reports every problem at once, in words that suit the user.
+func (s Spec) Validate() error {
+	var errs []error
+	check := func(ok bool, format string, args ...any) {
+		if !ok {
+			errs = append(errs, fmt.Errorf(format, args...))
+		}
+	}
+	check(strings.TrimSpace(s.Name) != "", "Give the rehearsal a name.")
+	check(utf8.RuneCountInString(s.Name) <= maxName, "The name can have at most %d characters.", maxName)
+	check(strings.TrimSpace(s.SchemaSQL) != "", "The schema is empty.")
+	check(len(s.SchemaSQL) <= maxSchema, "The schema can have at most %d MB.", maxSchema>>20)
+	check(strings.TrimSpace(s.MigrationSQL) != "", "The migration is empty.")
+	check(len(s.MigrationSQL) <= maxMigration, "The migration can have at most %d MB.", maxMigration>>20)
+	// PostgreSQL cannot store this character.
+	check(!strings.Contains(s.Name+s.SchemaSQL+s.MigrationSQL, "\x00"), "The text contains a zero byte.")
+
+	set := s.Settings
+	check(set.PostgresVersion >= 14 && set.PostgresVersion <= 17, "Choose PostgreSQL 14, 15, 16 or 17.")
+	check(set.Rows >= 1 && set.Rows <= maxRows, "Choose between 1 and %d rows.", maxRows)
+	check(set.TrafficRate >= 1 && set.TrafficRate <= maxTraffic, "Choose between 1 and %d requests per second.", maxTraffic)
+	return errors.Join(errs...)
+}

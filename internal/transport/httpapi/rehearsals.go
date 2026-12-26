@@ -1,0 +1,88 @@
+package httpapi
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/transport/httpapi/oas"
+)
+
+// CreateRehearsal implements POST /api/v1/rehearsals.
+func (s server) CreateRehearsal(ctx context.Context, req oas.CreateRehearsalRequestObject) (oas.CreateRehearsalResponseObject, error) {
+	r, err := s.deps.Rehearsals.Create(ctx, rehearsal.Spec{
+		Name: req.Body.Name, SchemaSQL: req.Body.SchemaSql, MigrationSQL: req.Body.MigrationSql,
+		Settings: fromSettings(req.Body.Settings),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return oas.CreateRehearsal201JSONResponse(toRehearsal(r)), nil
+}
+
+// GetRehearsal implements GET /api/v1/rehearsals/{id}.
+func (s server) GetRehearsal(ctx context.Context, req oas.GetRehearsalRequestObject) (oas.GetRehearsalResponseObject, error) {
+	r, err := s.deps.Rehearsals.Get(ctx, req.Id.String())
+	if err != nil {
+		return nil, err
+	}
+	return oas.GetRehearsal200JSONResponse(toRehearsal(r)), nil
+}
+
+// ListRehearsals implements GET /api/v1/rehearsals.
+func (s server) ListRehearsals(ctx context.Context, req oas.ListRehearsalsRequestObject) (oas.ListRehearsalsResponseObject, error) {
+	before, limit := "", 0 // zero means the default
+	if req.Params.Before != nil {
+		before = req.Params.Before.String()
+	}
+	if req.Params.Limit != nil {
+		limit = *req.Params.Limit
+	}
+	page, err := s.deps.Rehearsals.List(ctx, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := oas.ListRehearsals200JSONResponse{Items: make([]oas.RehearsalSummary, 0, len(page.Items))}
+	for _, r := range page.Items {
+		out.Items = append(out.Items, oas.RehearsalSummary{
+			Id: uuid.MustParse(r.ID), Name: r.Name, Status: oas.RehearsalStatus(r.Status), CreatedAt: r.CreatedAt,
+		})
+	}
+	if page.Next != "" {
+		next := uuid.MustParse(page.Next)
+		out.Next = &next
+	}
+	return out, nil
+}
+
+// fromSettings fills in the defaults for whatever the caller left out.
+func fromSettings(in *oas.RehearsalSettings) rehearsal.Settings {
+	out := rehearsal.DefaultSettings()
+	if in == nil {
+		return out
+	}
+	set(&out.PostgresVersion, in.PostgresVersion)
+	set(&out.Rows, in.Rows)
+	set(&out.TrafficRate, in.TrafficRate)
+	set(&out.OneTransaction, in.OneTransaction)
+	return out
+}
+
+func set[T any](target, value *T) {
+	if value != nil {
+		*target = *value
+	}
+}
+
+// toRehearsal may use MustParse, because we made the ID ourselves.
+func toRehearsal(r rehearsal.Rehearsal) oas.Rehearsal {
+	return oas.Rehearsal{
+		Id: uuid.MustParse(r.ID), Name: r.Name, Status: oas.RehearsalStatus(r.Status), CreatedAt: r.CreatedAt,
+		SchemaSql: r.SchemaSQL, MigrationSql: r.MigrationSQL,
+		Settings: oas.RehearsalSettings{
+			PostgresVersion: &r.Settings.PostgresVersion, Rows: &r.Settings.Rows,
+			TrafficRate: &r.Settings.TrafficRate, OneTransaction: &r.Settings.OneTransaction,
+		},
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/apperr"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/logging"
 )
 
@@ -64,6 +65,26 @@ func recoverPanics(log *slog.Logger) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// maxBody leaves room for a schema of 20 MB, which is longer when sent as JSON.
+const maxBody = 32 << 20
+
+func limitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// sameOrigin stops other websites from sending requests through a visitor's
+// browser. Programs that are not browsers are not affected.
+func sameOrigin(fail func(http.ResponseWriter, *http.Request, error)) func(http.Handler) http.Handler {
+	protection := http.NewCrossOriginProtection()
+	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fail(w, r, apperr.New(apperr.KindForbidden, "other_website", "Requests from other websites are not allowed."))
+	}))
+	return protection.Handler
 }
 
 func securityHeaders(next http.Handler) http.Handler {

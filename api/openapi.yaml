@@ -19,6 +19,63 @@ paths:
               schema: { $ref: "#/components/schemas/SystemStatus" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/v1/rehearsals:
+    get:
+      operationId: listRehearsals
+      summary: List rehearsals, newest first
+      tags: [rehearsals]
+      parameters:
+        - name: before
+          in: query
+          description: Return only rehearsals older than this one. Use "next" from the previous page.
+          schema: { type: string, format: uuid }
+        - name: limit
+          in: query
+          description: How many to return, at most 100
+          schema: { type: integer, default: 20 }
+      responses:
+        "200":
+          description: One page of rehearsals
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RehearsalPage" }
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createRehearsal
+      summary: Ask for a rehearsal
+      tags: [rehearsals]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewRehearsal" }
+      responses:
+        "201":
+          description: The rehearsal is saved and waits for a worker
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rehearsal" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/rehearsals/{id}:
+    get:
+      operationId: getRehearsal
+      summary: Read one rehearsal
+      tags: [rehearsals]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The rehearsal
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rehearsal" }
+        default:
+          $ref: "#/components/responses/Problem"
 components:
   responses:
     Problem:
@@ -55,6 +112,58 @@ components:
         components:
           type: array
           items: { $ref: "#/components/schemas/SystemComponent" }
+    RehearsalStatus:
+      type: string
+      enum: [queued, running, finished, failed, cancelled]
+    NewRehearsal:
+      type: object
+      required: [name, schemaSql, migrationSql]
+      properties:
+        name: { type: string, description: Up to 100 characters }
+        schemaSql:
+          type: string
+          description: The schema before the migration, as written by pg_dump --schema-only
+        migrationSql: { type: string }
+        settings: { $ref: "#/components/schemas/RehearsalSettings" }
+    RehearsalSettings:
+      type: object
+      description: Anything left out gets its default value
+      properties:
+        postgresVersion: { type: integer, description: "14 to 17", default: 17 }
+        rows: { type: integer, format: int64, description: Rows in each table, default: 100000 }
+        trafficRate: { type: integer, description: Requests per second, default: 200 }
+        oneTransaction:
+          type: boolean
+          description: Run the whole file in one transaction, as many migration tools do
+          default: false
+    RehearsalSummary:
+      type: object
+      required: [id, name, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        status: { $ref: "#/components/schemas/RehearsalStatus" }
+        createdAt: { type: string, format: date-time }
+    Rehearsal:
+      allOf:
+        - $ref: "#/components/schemas/RehearsalSummary"
+        - type: object
+          required: [schemaSql, migrationSql, settings]
+          properties:
+            schemaSql: { type: string }
+            migrationSql: { type: string }
+            settings: { $ref: "#/components/schemas/RehearsalSettings" }
+    RehearsalPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/RehearsalSummary" }
+        next:
+          type: string
+          format: uuid
+          description: Pass this as "before" to get the next page. Missing on the last page.
     Problem:
       type: object
       required: [type, title, status, code, requestId]

@@ -2,7 +2,7 @@
 
 Test a PostgreSQL migration before production does. Migration Rehearsal will run it on a throwaway database under simulated traffic, show what it blocks, and try a safer version.
 
-**Status: milestone 0.** The services, console and tooling work. The rehearsal engine is milestone 1.
+**Status: milestone 2.** `rehearse run` gives a verdict on the command line. The API and worker are being built, and the console comes after them.
 
 ## Start
 

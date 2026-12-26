@@ -7,8 +7,11 @@ import (
 	"os"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/postgres"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/buildinfo"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/config"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/lifecycle"
@@ -31,12 +34,17 @@ func run(ctx context.Context) error {
 	}
 	defer pool.Close()
 
+	checkSQL := func(sql string) error { _, err := runner.Split(sql); return err }
 	handler := httpapi.New(httpapi.Deps{
 		Log:      log,
 		Database: pool,
 		System: app.SystemStatus{
 			Database: pool, Heartbeats: postgres.NewHeartbeats(pool), Now: time.Now, Log: log,
 			Version: buildinfo.Version, StaleAfter: cfg.WorkerStaleAfter, Timeout: 3 * time.Second,
+		},
+		Rehearsals: app.Rehearsals{
+			Store: postgres.NewRehearsals(pool), Now: time.Now, CheckSQL: checkSQL,
+			NewID: func() string { return uuid.Must(uuid.NewV7()).String() },
 		},
 	})
 	// WriteTimeout stays unset, because live run events will be long responses.
