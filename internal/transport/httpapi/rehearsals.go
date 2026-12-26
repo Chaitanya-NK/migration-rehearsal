@@ -33,6 +33,15 @@ func (s server) GetRehearsal(ctx context.Context, req oas.GetRehearsalRequestObj
 	return oas.GetRehearsal200JSONResponse(toRehearsal(r)), nil
 }
 
+// CancelRehearsal implements POST /api/v1/rehearsals/{id}/cancel.
+func (s server) CancelRehearsal(ctx context.Context, req oas.CancelRehearsalRequestObject) (oas.CancelRehearsalResponseObject, error) {
+	r, err := s.deps.Rehearsals.Cancel(ctx, req.Id.String())
+	if err != nil {
+		return nil, err
+	}
+	return oas.CancelRehearsal200JSONResponse(toRehearsal(r)), nil
+}
+
 // ListRehearsals implements GET /api/v1/rehearsals.
 func (s server) ListRehearsals(ctx context.Context, req oas.ListRehearsalsRequestObject) (oas.ListRehearsalsResponseObject, error) {
 	before, limit := "", 0 // zero means the default

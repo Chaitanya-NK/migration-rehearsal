@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -25,6 +27,9 @@ const (
 	superuser   = "postgres"
 	socketDir   = "/var/run/postgresql"
 	label       = "migration-rehearsal.sandbox"
+	ownerLabel  = "migration-rehearsal.owner"
+	folderLabel = "migration-rehearsal.folder"
+	folderName  = "rehearsal-"
 	cleanupTime = 30 * time.Second
 )
 
@@ -34,6 +39,7 @@ type Options struct {
 	MaxLifetime     time.Duration // Docker deletes the sandbox after this, whatever happens to us
 	MemoryBytes     int64
 	CPUs            float64
+	Owner           string // optional; RemoveLeftovers finds the sandbox by it
 }
 
 // DefaultOptions suit a laptop.
@@ -86,7 +92,7 @@ func Start(ctx context.Context, engine *Engine, opts Options) (_ *Sandbox, err e
 		return nil, err
 	}
 
-	dir, err := os.MkdirTemp("", "rehearsal-")
+	dir, err := os.MkdirTemp("", folderName)
 	if err != nil {
 		return nil, fmt.Errorf("create a folder for the socket: %w", err)
 	}
@@ -106,7 +112,7 @@ func Start(ctx context.Context, engine *Engine, opts Options) (_ *Sandbox, err e
 	s.AdminURL = socketURL(sockets, superuser, password)
 
 	var created struct{ ID string }
-	spec := containerSpec("postgres:"+tag, sockets, password, opts)
+	spec := containerSpec("postgres:"+tag, dir, sockets, password, opts)
 	// If this call were cancelled halfway, Docker could keep a container whose ID
 	// we never learned. So it always finishes, and the next call notices ctx.
 	createCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTime)
@@ -143,14 +149,44 @@ func (s *Sandbox) Close(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("remove the sandbox: %w", err))
 		}
 	}
-	if err := os.RemoveAll(s.dir); err != nil {
-		errs = append(errs, fmt.Errorf("remove the socket folder: %w", err))
+	if s.dir != "" {
+		if err := os.RemoveAll(s.dir); err != nil {
+			errs = append(errs, fmt.Errorf("remove the socket folder: %w", err))
+		}
 	}
 	return errors.Join(errs...)
 }
 
+// RemoveLeftovers removes the sandboxes that this owner started and never closed,
+// because it crashed. Those of other owners are left alone. It returns their number.
+func RemoveLeftovers(ctx context.Context, engine *Engine, owner string) (int, error) {
+	filters, err := json.Marshal(map[string][]string{"label": {ownerLabel + "=" + owner}})
+	if err != nil {
+		return 0, fmt.Errorf("prepare docker request: %w", err)
+	}
+	var found []struct {
+		ID     string
+		Labels map[string]string
+	}
+	query := url.Values{"all": {"1"}, "filters": {string(filters)}}
+	if err := engine.call(ctx, http.MethodGet, "/containers/json", query, nil, &found); err != nil {
+		return 0, fmt.Errorf("look for old sandboxes: %w", err)
+	}
+	var errs []error
+	for _, c := range found {
+		s := Sandbox{ContainerID: c.ID, engine: engine}
+		// A label is only text, so make sure that it names a folder of ours.
+		dir := filepath.Clean(c.Labels[folderLabel])
+		if filepath.Dir(dir) == filepath.Clean(os.TempDir()) && strings.HasPrefix(filepath.Base(dir), folderName) {
+			s.dir = dir
+		}
+		errs = append(errs, s.Close(ctx))
+	}
+	return len(found), errors.Join(errs...)
+}
+
 // containerSpec is the request body for Docker's "create container" call.
-func containerSpec(image, sockets, password string, opts Options) map[string]any {
+func containerSpec(image, dir, sockets, password string, opts Options) map[string]any {
 	lifetime := strconv.Itoa(int(opts.MaxLifetime.Seconds()))
 	return map[string]any{
 		"Image": image,
@@ -168,7 +204,7 @@ func containerSpec(image, sockets, password string, opts Options) map[string]any
 			"POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256",
 			"PGDATA=/var/lib/postgresql/data/pgdata",
 		},
-		"Labels": map[string]string{label: "true"},
+		"Labels": map[string]string{label: "true", ownerLabel: opts.Owner, folderLabel: dir},
 		"HostConfig": map[string]any{
 			"AutoRemove":     true,
 			"NetworkMode":    "none",

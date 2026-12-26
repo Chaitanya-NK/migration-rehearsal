@@ -30,6 +30,8 @@ type API struct {
 // Worker holds the settings for cmd/worker.
 type Worker struct {
 	Common
+	// ID must differ between workers, because a worker cleans up after an earlier
+	// one with the same ID. The default is the name of the machine.
 	ID                string        `env:"WORKER_ID"`
 	HeartbeatInterval time.Duration `env:"WORKER_HEARTBEAT_INTERVAL" envDefault:"5s"`
 }

@@ -11,6 +11,22 @@ import (
 	"github.com/google/uuid"
 )
 
+const cancelRehearsal = `-- name: CancelRehearsal :execrows
+WITH gone AS (
+    DELETE FROM rehearsal_jobs j WHERE j.rehearsal_id = $1 RETURNING j.rehearsal_id
+)
+UPDATE rehearsals r SET status = 'cancelled', finished_at = now() FROM gone WHERE r.id = gone.rehearsal_id
+`
+
+// The worker that has the job notices that it is gone, and stops.
+func (q *Queries) CancelRehearsal(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, cancelRehearsal, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const claimJob = `-- name: ClaimJob :one
 
 WITH next AS (
@@ -151,6 +167,18 @@ func (q *Queries) FinishJob(ctx context.Context, arg FinishJobParams) (int64, er
 		arg.Report,
 		arg.Verdict,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const freeJobsOfWorker = `-- name: FreeJobsOfWorker :execrows
+UPDATE rehearsal_jobs j SET free_at = now(), leased_by = '' WHERE j.leased_by = $1 AND j.leased_by <> ''
+`
+
+func (q *Queries) FreeJobsOfWorker(ctx context.Context, workerID string) (int64, error) {
+	result, err := q.db.Exec(ctx, freeJobsOfWorker, workerID)
 	if err != nil {
 		return 0, err
 	}

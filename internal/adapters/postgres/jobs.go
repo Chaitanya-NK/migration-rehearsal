@@ -33,6 +33,14 @@ func (j Jobs) Claim(ctx context.Context, workerID string, lease time.Duration) (
 	return &app.Job{Rehearsal: toRehearsal(row.Rehearsal), WorkerID: workerID, Attempt: int(row.Attempts)}, nil
 }
 
+// Recover frees the jobs that this worker had when it crashed.
+func (j Jobs) Recover(ctx context.Context, workerID string) error {
+	if _, err := j.q.FreeJobsOfWorker(ctx, workerID); err != nil {
+		return fmt.Errorf("free the jobs of %s: %w", workerID, err)
+	}
+	return nil
+}
+
 // Extend keeps the job for another lease.
 func (j Jobs) Extend(ctx context.Context, job app.Job, lease time.Duration) error {
 	n, err := j.q.ExtendJob(ctx, dbgen.ExtendJobParams{

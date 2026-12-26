@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/docker"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/postgres"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/rehearser"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
@@ -151,6 +153,117 @@ func TestWorkersNeverShareAJob(t *testing.T) {
 	}
 }
 
+// startWorker runs a worker until the test ends.
+func startWorker(t *testing.T, engine *docker.Engine, pool *pgxpool.Pool, id string) {
+	t.Helper()
+	ctx, stop := context.WithCancel(t.Context())
+	stopped := make(chan error, 1)
+	go func() {
+		stopped <- app.Worker{
+			Jobs: postgres.NewJobs(pool), Rehearser: rehearser.New(engine, id), Log: slog.New(slog.DiscardHandler), ID: id,
+			Poll: 50 * time.Millisecond, Lease: 10 * time.Second, Limit: 5 * time.Minute,
+		}.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		stop()
+		if err := <-stopped; err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+// eventually waits until something is true.
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatalf("this never happened: %s", what)
+}
+
+func TestCancelStopsTheSandbox(t *testing.T) {
+	engine := newEngine(t)
+	client, _, pool := newAPI(t)
+	// Every sandbox of this test puts its folder here.
+	folder, err := os.MkdirTemp("/tmp", "cancel-") // short, because a socket path has a limit
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(folder) })
+	t.Setenv("TMPDIR", folder)
+	sandboxes := func() int {
+		left, err := os.ReadDir(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(left)
+	}
+	create := func() uuid.UUID {
+		t.Helper()
+		res, err := client.CreateRehearsalWithResponse(t.Context(), apiclient.NewRehearsal{
+			Name: "n", SchemaSql: "CREATE TABLE a (id int PRIMARY KEY)", MigrationSql: "SELECT pg_sleep(120)",
+		})
+		if err != nil || res.JSON201 == nil {
+			t.Fatalf("create: %v, %s", err, res.Body)
+		}
+		return res.JSON201.Id
+	}
+	cancel := func(id uuid.UUID) {
+		t.Helper()
+		res, err := client.CancelRehearsalWithResponse(t.Context(), id)
+		if err != nil || res.JSON200 == nil || res.JSON200.Status != "cancelled" || res.JSON200.FinishedAt == nil {
+			t.Fatalf("cancel: %v, %s", err, res.Body)
+		}
+	}
+
+	waiting := create()
+	cancel(waiting) // before any worker sees it
+	running := create()
+	startWorker(t, engine, pool, uuid.NewString())
+	eventually(t, "the sandbox starts", func() bool { return sandboxes() == 1 })
+	cancel(running)
+	eventually(t, "the sandbox is gone", func() bool { return sandboxes() == 0 })
+	cancel(running) // once more is harmless
+
+	// The worker is free for the next one.
+	next := create()
+	eventually(t, "the next one runs", func() bool { return sandboxes() == 1 })
+	cancel(next)
+}
+
+func TestWorkerCleansUpAfterACrash(t *testing.T) {
+	engine := newEngine(t)
+	pool, _ := newDatabase(t)
+	id := uuid.NewString()
+
+	// This is what a worker leaves behind when it is killed: a job that it has for
+	// another hour, and a sandbox. There is also a sandbox that is not its own.
+	opts := docker.DefaultOptions()
+	opts.Owner = id
+	crashed := startSandbox(t, opts)
+	other := startSandbox(t, docker.DefaultOptions())
+	rehearsalID := addRehearsal(t, pool)
+	if job, err := postgres.NewJobs(pool).Claim(t.Context(), id, time.Hour); err != nil || job == nil {
+		t.Fatal(job, err)
+	}
+
+	startWorker(t, engine, pool, id)
+	eventually(t, "the job is taken again", func() bool {
+		r, err := postgres.NewRehearsals(pool).Get(t.Context(), rehearsalID)
+		return err == nil && r.Status == rehearsal.Failed // its schema is nonsense
+	})
+	if !gone(socketFolder(t, crashed)) {
+		t.Error("the folder of the old sandbox is still there")
+	}
+	if conn, err := pgx.Connect(t.Context(), crashed.AdminURL); err == nil {
+		_ = conn.Close(t.Context())
+		t.Error("the old sandbox still answers")
+	}
+	connect(t, other.AdminURL) // fails the test if this one is gone
+}
+
 // From the request to the report, with everything real.
 func TestRehearsalFromStartToFinish(t *testing.T) {
 	engine := newEngine(t)
@@ -173,20 +286,7 @@ func TestRehearsalFromStartToFinish(t *testing.T) {
 	good := create(string(schema), "CREATE INDEX ON orders (status)")
 	bad := create("CREATE TABLE a (spot point NOT NULL)", "DROP TABLE a")
 
-	ctx, stop := context.WithCancel(t.Context())
-	stopped := make(chan error, 1)
-	go func() {
-		stopped <- app.Worker{
-			Jobs: postgres.NewJobs(pool), Rehearser: rehearser.New(engine), Log: slog.New(slog.DiscardHandler), ID: "w",
-			Poll: 50 * time.Millisecond, Lease: 10 * time.Second, Limit: 5 * time.Minute,
-		}.Run(ctx)
-	}()
-	defer func() {
-		stop()
-		if err := <-stopped; err != nil {
-			t.Error(err)
-		}
-	}()
+	startWorker(t, engine, pool, uuid.NewString())
 	wait := func(id uuid.UUID) *apiclient.Rehearsal {
 		t.Helper()
 		for deadline := time.Now().Add(5 * time.Minute); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {

@@ -50,7 +50,7 @@ func run(ctx context.Context) error {
 		WorkerID: cfg.ID, Version: buildinfo.Version, Interval: cfg.HeartbeatInterval,
 	}
 	worker := app.Worker{
-		Jobs: postgres.NewJobs(pool), Rehearser: rehearser.New(engine), Log: log, ID: cfg.ID,
+		Jobs: postgres.NewJobs(pool), Rehearser: rehearser.New(engine, cfg.ID), Log: log, ID: cfg.ID,
 		Poll: 2 * time.Second, Lease: 30 * time.Second, Limit: 20 * time.Minute,
 	}
 	beating := make(chan error, 1)

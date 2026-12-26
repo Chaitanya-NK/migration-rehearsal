@@ -41,6 +41,16 @@ func (f *fakeRehearsals) List(_ context.Context, before string, limit int) ([]re
 	return out, nil
 }
 
+func (f *fakeRehearsals) Cancel(_ context.Context, id string) (bool, error) {
+	for i, r := range f.saved {
+		if r.ID == id && r.Status == rehearsal.Queued {
+			f.saved[i].Status = rehearsal.Cancelled
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (f *fakeRehearsals) Report(context.Context, string) (*rehearsal.Report, error) {
 	return nil, nil //nolint:nilnil // documented on the port
 }
@@ -125,5 +135,24 @@ func TestListRehearsalsInPages(t *testing.T) {
 	// Exactly one full page has no next page.
 	if page, err := uc.List(t.Context(), "", 5); err != nil || page.Next != "" || len(page.Items) != 5 {
 		t.Errorf("List(5) = %d items, next %q, %v", len(page.Items), page.Next, err)
+	}
+}
+
+func TestCancelRehearsal(t *testing.T) {
+	uc, store := newRehearsals()
+	r, err := uc.Create(t.Context(), spec("DROP TABLE a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second time must be harmless
+		if got, err := uc.Cancel(t.Context(), r.ID); err != nil || got.Status != rehearsal.Cancelled {
+			t.Fatalf("Cancel() = %+v, %v", got, err)
+		}
+	}
+	store.saved[0].Status = rehearsal.Finished
+	for id, code := range map[string]string{r.ID: "rehearsal_over", "nope": "rehearsal_not_found"} {
+		if _, err := uc.Cancel(t.Context(), id); apperr.From(err).Code != code {
+			t.Errorf("Cancel(%s) = %v, want %s", id, err, code)
+		}
 	}
 }

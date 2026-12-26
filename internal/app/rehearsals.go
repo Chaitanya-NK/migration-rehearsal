@@ -51,6 +51,22 @@ func (s Rehearsals) Get(ctx context.Context, id string) (rehearsal.Rehearsal, er
 	return *r, nil
 }
 
+// Cancel stops a rehearsal that waits or runs. Cancelling twice is harmless.
+func (s Rehearsals) Cancel(ctx context.Context, id string) (rehearsal.Rehearsal, error) {
+	cancelled, err := s.Store.Cancel(ctx, id)
+	if err != nil {
+		return rehearsal.Rehearsal{}, err
+	}
+	r, err := s.Get(ctx, id)
+	if err != nil {
+		return rehearsal.Rehearsal{}, err
+	}
+	if !cancelled && r.Status != rehearsal.Cancelled {
+		return rehearsal.Rehearsal{}, apperr.New(apperr.KindConflict, "rehearsal_over", "This rehearsal is already over.")
+	}
+	return r, nil
+}
+
 // Page is a part of a long list. Next is empty on the last page.
 type Page struct {
 	Items []rehearsal.Rehearsal
