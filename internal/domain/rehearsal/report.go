@@ -70,6 +70,17 @@ type RequestReport struct {
 	UsualMs   float64 `json:"usualMs"`   // 99 of 100 were faster than this before the migration
 	SlowestMs float64 `json:"slowestMs"` // during the migration; 0 if it was too quick to meet any
 	Failed    int     `json:"failed"`
+	// Troubles is empty in reports from before we measured it.
+	Troubles []Trouble `json:"troubles"`
+}
+
+// Trouble is a time in which these requests waited or failed.
+type Trouble struct {
+	Kind      string  `json:"kind"`   // waited or failed
+	FromMs    float64 `json:"fromMs"` // since the start of the migration; can be negative
+	ToMs      float64 `json:"toMs"`
+	Requests  int     `json:"requests"`
+	LongestMs float64 `json:"longestMs"`
 }
 
 // TableReport is a table that we filled.

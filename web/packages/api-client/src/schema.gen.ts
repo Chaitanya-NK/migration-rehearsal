@@ -330,6 +330,22 @@ export interface components {
              */
             slowestMs: number;
             failed: number;
+            /** @description The times in which these requests waited or failed. Empty in old reports. */
+            troubles: components["schemas"]["Trouble"][];
+        };
+        Trouble: {
+            /** @enum {string} */
+            kind: "waited" | "failed";
+            /**
+             * Format: double
+             * @description Since the start of the migration. Can be negative.
+             */
+            fromMs: number;
+            /** Format: double */
+            toMs: number;
+            requests: number;
+            /** Format: double */
+            longestMs: number;
         };
         TableReport: {
             name: string;

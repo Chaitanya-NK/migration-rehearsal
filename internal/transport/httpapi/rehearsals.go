@@ -106,6 +106,11 @@ func toReport(in rehearsal.Report) (oas.Report, error) {
 	if err := strict.Decode(&out); err != nil {
 		return out, fmt.Errorf("convert report: %w", err)
 	}
+	for i := range out.Requests {
+		if out.Requests[i].Troubles == nil { // an old report does not have them
+			out.Requests[i].Troubles = []oas.Trouble{}
+		}
+	}
 	return out, nil
 }
 

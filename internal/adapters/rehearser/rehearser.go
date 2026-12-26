@@ -13,6 +13,7 @@ import (
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/pipeline"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/verdict"
 )
 
 // Rehearser runs each rehearsal in a sandbox of its own.
@@ -112,12 +113,25 @@ func toReport(out pipeline.Outcome) rehearsal.Report {
 	for _, i := range out.Report.Impact {
 		report.Requests = append(report.Requests, rehearsal.RequestReport{
 			Kind: string(i.Kind), Table: i.Table, UsualMs: ms(i.Before.P99), SlowestMs: ms(i.During.Max), Failed: i.Broken,
+			Troubles: toTroubles(i.Troubles),
 		})
 	}
 	for _, t := range out.Tables {
 		report.Tables = append(report.Tables, rehearsal.TableReport{Name: t.Table, Rows: t.Rows})
 	}
 	return report
+}
+
+func toTroubles(troubles []verdict.Trouble) []rehearsal.Trouble {
+	out := make([]rehearsal.Trouble, 0, len(troubles))
+	for _, t := range troubles {
+		kind := "waited"
+		if t.Failed {
+			kind = "failed"
+		}
+		out = append(out, rehearsal.Trouble{Kind: kind, FromMs: ms(t.From), ToMs: ms(t.To), Requests: t.Requests, LongestMs: ms(t.Longest)})
+	}
+	return out
 }
 
 func toStatement(s runner.Step) rehearsal.StatementReport {

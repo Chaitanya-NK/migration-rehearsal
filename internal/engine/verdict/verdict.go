@@ -37,6 +37,8 @@ type Impact struct {
 	Before traffic.Stats
 	During traffic.Stats // Requests is 0 if the migration was too quick to meet any
 	Broken int           // requests that failed since the migration started
+	// Troubles are the times in which these requests waited or failed.
+	Troubles []Trouble
 }
 
 // Report is the answer to "can I run this in production?".
@@ -56,11 +58,12 @@ const (
 func Judge(result runner.Result, trafficStarted time.Time, samples []traffic.Sample) Report {
 	var report Report
 	if result.Problem != "" {
-		report.add(Dangerous, -1, "The migration fails: %s", result.Problem)
+		// It stops at the first problem, so that is the last step.
+		report.add(Dangerous, len(result.Steps)-1, "The migration fails: %s", result.Problem)
 	}
 	report.judgeLocks(result.Steps)
 	report.judgeChanges(result.Steps)
-	report.judgeTraffic(samples, result.Start.Sub(trafficStarted), result.Took)
+	report.judgeTraffic(samples, result.Start.Sub(trafficStarted), result)
 
 	slices.SortStableFunc(report.Findings, func(a, b Finding) int { return int(b.Level - a.Level) })
 	if len(report.Findings) > 0 && report.Findings[0].Level > Note {
@@ -160,11 +163,12 @@ func (r *Report) judgeChanges(steps []runner.Step) {
 }
 
 // judgeTraffic compares the requests before the migration with those after its
-// start. Both start and took count from the start of the traffic.
-func (r *Report) judgeTraffic(samples []traffic.Sample, start, took time.Duration) {
+// start, which counts from the start of the traffic.
+func (r *Report) judgeTraffic(samples []traffic.Sample, start time.Duration, result runner.Result) {
 	var before, during []traffic.Sample
 	var problems []string // the texts of the errors, in order
 	broken := map[string][]string{}
+	culprits := map[string]int{} // for each text, the step that caused it
 	failures := map[traffic.Operation]int{}
 	brokenBefore := map[traffic.Operation]bool{}
 	for _, s := range samples {
@@ -177,6 +181,7 @@ func (r *Report) judgeTraffic(samples []traffic.Sample, start, took time.Duratio
 			name := string(s.Kind) + " " + s.Table
 			if broken[s.Err] == nil {
 				problems = append(problems, s.Err)
+				culprits[s.Err] = whoBroke(result.Steps, s.Table, s.At+s.Took-start)
 			}
 			if !slices.Contains(broken[s.Err], name) {
 				broken[s.Err] = append(broken[s.Err], name)
@@ -185,22 +190,42 @@ func (r *Report) judgeTraffic(samples []traffic.Sample, start, took time.Duratio
 		switch {
 		case early:
 			before = append(before, s)
-		case s.At < start+took:
+		case s.At < start+result.Took:
 			during = append(during, s)
 		}
 	}
 	for _, problem := range problems {
 		slices.Sort(broken[problem])
-		r.add(Dangerous, -1, "Requests that worked before now fail (%s): %s", strings.Join(broken[problem], ", "), problem)
+		r.add(Dangerous, culprits[problem], "Requests that worked before now fail (%s): %s", strings.Join(broken[problem], ", "), problem)
 	}
 
+	byOperation := map[traffic.Operation][]traffic.Sample{}
+	for _, s := range samples {
+		byOperation[s.Operation] = append(byOperation[s.Operation], s)
+	}
 	affected := map[traffic.Operation]traffic.Stats{}
 	for _, s := range traffic.Summarize(during) {
 		affected[s.Operation] = s
 	}
 	for _, s := range traffic.Summarize(before) {
-		r.Impact = append(r.Impact, Impact{Operation: s.Operation, Before: s, During: affected[s.Operation], Broken: failures[s.Operation]})
+		r.Impact = append(r.Impact, Impact{
+			Operation: s.Operation, Before: s, During: affected[s.Operation], Broken: failures[s.Operation],
+			Troubles: findTroubles(byOperation[s.Operation], start),
+		})
 	}
+}
+
+// whoBroke finds the step after which the requests to a table fail. A step that
+// changes a table must lock it completely first. It returns -1 if there is none.
+func whoBroke(steps []runner.Step, table string, when time.Duration) int {
+	culprit := -1
+	for i, step := range steps {
+		changes := slices.ContainsFunc(step.Locks, func(l runner.Lock) bool { return l.Table == table && l.Mode.BlocksReads() })
+		if changes && step.At <= when {
+			culprit = i
+		}
+	}
+	return culprit
 }
 
 func round(d time.Duration) time.Duration {
