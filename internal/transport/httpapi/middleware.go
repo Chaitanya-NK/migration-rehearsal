@@ -11,7 +11,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 
-	"github.com/example/migration-rehearsal/internal/platform/logging"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/logging"
 )
 
 const requestIDHeader = "X-Request-Id"

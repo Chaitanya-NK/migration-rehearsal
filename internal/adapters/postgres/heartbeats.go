@@ -8,8 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/example/migration-rehearsal/internal/adapters/postgres/dbgen"
-	"github.com/example/migration-rehearsal/internal/domain/system"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/postgres/dbgen"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/system"
 )
 
 // Heartbeats implements app.HeartbeatStore.

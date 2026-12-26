@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/example/migration-rehearsal/internal/domain/system"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/system"
 )
 
 func TestStatusState(t *testing.T) {

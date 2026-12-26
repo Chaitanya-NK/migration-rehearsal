@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/example/migration-rehearsal/internal/platform/apperr"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/apperr"
 )
 
 func TestFromKeepsKnownErrors(t *testing.T) {

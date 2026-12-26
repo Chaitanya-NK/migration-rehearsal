@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/example/migration-rehearsal/internal/app"
-	"github.com/example/migration-rehearsal/internal/domain/system"
-	"github.com/example/migration-rehearsal/internal/transport/httpapi/oas"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/system"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/transport/httpapi/oas"
 )
 
 type fakeDB struct{ err error }

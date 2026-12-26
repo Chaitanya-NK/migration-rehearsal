@@ -22,7 +22,7 @@ linters:
     nolintlint: { require-explanation: true, require-specific: true }
     sloglint: { context: scope, static-msg: true }
     wrapcheck:
-      ignore-package-globs: ["github.com/example/migration-rehearsal/*"]
+      ignore-package-globs: ["github.com/Chaitanya-NK/migration-rehearsal/*"]
     revive:
       rules:
         - { name: exported }
@@ -41,23 +41,23 @@ linters:
           list-mode: strict
           allow:
             - $gostd
-            - github.com/example/migration-rehearsal/internal/domain
-            - github.com/example/migration-rehearsal/internal/platform/apperr
+            - github.com/Chaitanya-NK/migration-rehearsal/internal/domain
+            - github.com/Chaitanya-NK/migration-rehearsal/internal/platform/apperr
         platform:
           files: ["**/internal/platform/**"]
           deny:
-            - { pkg: github.com/example/migration-rehearsal/internal/domain, desc: "platform code must not know the product" }
-            - { pkg: github.com/example/migration-rehearsal/internal/app, desc: "platform code must not know the product" }
-            - { pkg: github.com/example/migration-rehearsal/internal/adapters, desc: "platform code must not know the product" }
-            - { pkg: github.com/example/migration-rehearsal/internal/transport, desc: "platform code must not know the product" }
+            - { pkg: github.com/Chaitanya-NK/migration-rehearsal/internal/domain, desc: "platform code must not know the product" }
+            - { pkg: github.com/Chaitanya-NK/migration-rehearsal/internal/app, desc: "platform code must not know the product" }
+            - { pkg: github.com/Chaitanya-NK/migration-rehearsal/internal/adapters, desc: "platform code must not know the product" }
+            - { pkg: github.com/Chaitanya-NK/migration-rehearsal/internal/transport, desc: "platform code must not know the product" }
         transport:
           files: ["**/internal/transport/**"]
           deny:
-            - { pkg: github.com/example/migration-rehearsal/internal/adapters, desc: "call a use case in internal/app instead" }
+            - { pkg: github.com/Chaitanya-NK/migration-rehearsal/internal/adapters, desc: "call a use case in internal/app instead" }
         adapters:
           files: ["**/internal/adapters/**"]
           deny:
-            - { pkg: github.com/example/migration-rehearsal/internal/transport, desc: "adapters must not know about HTTP" }
+            - { pkg: github.com/Chaitanya-NK/migration-rehearsal/internal/transport, desc: "adapters must not know about HTTP" }
   exclusions:
     generated: lax
     rules:
@@ -66,4 +66,4 @@ linters:
 formatters:
   enable: [gofumpt, goimports]
   settings:
-    goimports: { local-prefixes: [github.com/example/migration-rehearsal] }
+    goimports: { local-prefixes: [github.com/Chaitanya-NK/migration-rehearsal] }

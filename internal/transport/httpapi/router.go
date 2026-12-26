@@ -9,10 +9,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/example/migration-rehearsal/internal/app"
-	"github.com/example/migration-rehearsal/internal/domain/system"
-	"github.com/example/migration-rehearsal/internal/platform/apperr"
-	"github.com/example/migration-rehearsal/internal/transport/httpapi/oas"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/system"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/apperr"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/transport/httpapi/oas"
 )
 
 const (

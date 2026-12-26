@@ -14,8 +14,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/example/migration-rehearsal/internal/adapters/postgres"
-	"github.com/example/migration-rehearsal/internal/domain/system"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/postgres"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/system"
 )
 
 // newDatabase creates a migrated database that only this test uses.

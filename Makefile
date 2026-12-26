@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 export VERSION
-LDFLAGS := -s -w -X github.com/example/migration-rehearsal/internal/platform/buildinfo.Version=$(VERSION)
+LDFLAGS := -s -w -X github.com/Chaitanya-NK/migration-rehearsal/internal/platform/buildinfo.Version=$(VERSION)
 TOOL := go tool -modfile=tools/go.mod
 COMPOSE := docker compose -f deploy/compose/compose.dev.yaml
 

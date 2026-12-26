@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/example/migration-rehearsal/internal/app"
-	"github.com/example/migration-rehearsal/internal/domain/system"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/system"
 )
 
 var now = time.Date(2026, 12, 25, 21, 0, 0, 0, time.UTC)

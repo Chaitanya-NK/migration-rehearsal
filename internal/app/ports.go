@@ -7,7 +7,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/example/migration-rehearsal/internal/domain/system"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/system"
 )
 
 // Clock returns the current time. Tests replace it with a fixed one.

@@ -5,9 +5,9 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/example/migration-rehearsal/internal/platform/apperr"
-	"github.com/example/migration-rehearsal/internal/platform/logging"
-	"github.com/example/migration-rehearsal/internal/transport/httpapi/oas"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/apperr"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/logging"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/transport/httpapi/oas"
 )
 
 var statusByKind = map[apperr.Kind]int{

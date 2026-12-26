@@ -25,15 +25,6 @@ From another terminal:
 go run ./cmd/rehearse status
 ```
 
-## Use your own repository name
-
-The Go module is called `github.com/example/migration-rehearsal`. Change it once, before your first commit:
-
-```bash
-grep -rl 'example/migration-rehearsal' . --exclude-dir=node_modules --exclude-dir=.git \
-  | xargs perl -pi -e 's#example/migration-rehearsal#YOUR-NAME/migration-rehearsal#g'
-```
-
 ## Commands
 
 Run `make` to list them. The two you will use most are `make check`, which runs what CI runs, and `make generate`, which rebuilds code after a change to `api/openapi.yaml` or `db/queries`.

@@ -7,12 +7,12 @@ import (
 	"os"
 	"time"
 
-	"github.com/example/migration-rehearsal/internal/adapters/postgres"
-	"github.com/example/migration-rehearsal/internal/app"
-	"github.com/example/migration-rehearsal/internal/platform/buildinfo"
-	"github.com/example/migration-rehearsal/internal/platform/config"
-	"github.com/example/migration-rehearsal/internal/platform/lifecycle"
-	"github.com/example/migration-rehearsal/internal/platform/logging"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/postgres"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/buildinfo"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/config"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/lifecycle"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/logging"
 )
 
 func main() { lifecycle.Main(run) }

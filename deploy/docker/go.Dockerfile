@@ -11,7 +11,7 @@ ARG SERVICE
 ARG VERSION=dev
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath \
-    -ldflags "-s -w -X github.com/example/migration-rehearsal/internal/platform/buildinfo.Version=${VERSION}" \
+    -ldflags "-s -w -X github.com/Chaitanya-NK/migration-rehearsal/internal/platform/buildinfo.Version=${VERSION}" \
     -o /out/service "./cmd/${SERVICE:?set SERVICE}"
 
 FROM gcr.io/distroless/static-debian12:nonroot

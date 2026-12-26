@@ -1,4 +1,4 @@
-module github.com/example/migration-rehearsal
+module github.com/Chaitanya-NK/migration-rehearsal
 
 go 1.27.5
 

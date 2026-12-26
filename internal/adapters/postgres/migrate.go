@@ -11,7 +11,7 @@ import (
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
 
-	"github.com/example/migration-rehearsal/db"
+	"github.com/Chaitanya-NK/migration-rehearsal/db"
 )
 
 // Migrate applies every pending migration. A database lock keeps two copies

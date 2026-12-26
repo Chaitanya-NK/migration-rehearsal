@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/example/migration-rehearsal/internal/platform/config"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/config"
 )
 
 // clearEnv hides the developer's own settings, such as those loaded from .env.

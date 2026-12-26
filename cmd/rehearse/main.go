@@ -12,9 +12,9 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/example/migration-rehearsal/internal/platform/buildinfo"
-	"github.com/example/migration-rehearsal/internal/platform/lifecycle"
-	"github.com/example/migration-rehearsal/internal/transport/apiclient"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/buildinfo"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/lifecycle"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/transport/apiclient"
 )
 
 const usage = `Usage: rehearse <command>
