@@ -30,6 +30,7 @@ func TestLoadRejectsBadValues(t *testing.T) {
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", "") // ignore any value from the developer's shell
 			for k, v := range tc.env {
 				t.Setenv(k, v)
 			}
