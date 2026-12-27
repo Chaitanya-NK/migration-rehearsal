@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/aws"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/github"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/postgres"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
@@ -27,6 +28,9 @@ import (
 func main() { lifecycle.Main(run) }
 
 func run(ctx context.Context) error {
+	if err := aws.LoadEnv(ctx); err != nil {
+		return err
+	}
 	cfg, err := config.Load[config.API]()
 	if err != nil {
 		return err
