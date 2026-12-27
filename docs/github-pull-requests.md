@@ -24,10 +24,11 @@ You need the GitHub App from [Sign in with GitHub](github-sign-in.md) first.
 
 1. On the same page, choose **Credentials** on the left, then **Key pairs**, then **New key**. In the older layout, choose **General** and scroll down to **Private keys**.
 2. Your browser downloads a file that ends in `.pem`. GitHub does not keep a copy.
-3. Put it into `.env`, on one line. Change the name of the file:
+3. Put it into your [secrets](secrets.md). Change the name of the file:
 
    ```bash
-   printf '\nGITHUB_PRIVATE_KEY=%s\n' "$(base64 < ~/Downloads/YOUR-APP.private-key.pem | tr -d '\n')" >> .env
+   export GITHUB_PRIVATE_KEY="$(cat ~/Downloads/YOUR-APP.private-key.pem)"
+   bin/secrets push GITHUB_PRIVATE_KEY
    ```
 
 4. Delete the `.pem` file. You can create a new key whenever you need one.

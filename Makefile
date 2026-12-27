@@ -6,8 +6,10 @@ export VERSION
 LDFLAGS := -s -w -X github.com/Chaitanya-NK/migration-rehearsal/internal/platform/buildinfo.Version=$(VERSION)
 TOOL := go tool -modfile=tools/go.mod
 COMPOSE := docker compose -f deploy/compose/compose.dev.yaml
+# Runs a command with the secrets from AWS, if REHEARSAL_SECRET_ID is set.
+WITH_SECRETS = bin/secrets run --
 
-.PHONY: help setup dev stop reset logs generate fmt lint test test-go build build-go check schema
+.PHONY: help setup dev stop reset logs generate fmt lint test test-go build build-go check schema dev-with-secrets bin-secrets aws-login secrets
 
 help: ## Show this list
 	@grep -hE '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -17,7 +19,10 @@ setup: ## Install dependencies (run once after cloning)
 	cd tools && go mod tidy
 	pnpm install
 
-dev: ## Start everything, with live reload for the console
+dev: bin-secrets ## Start everything, with live reload for the console
+	@$(WITH_SECRETS) $(MAKE) --no-print-directory dev-with-secrets
+
+dev-with-secrets:
 	$(COMPOSE) up --build --detach --remove-orphans
 	go build -o bin/worker ./cmd/worker
 	@echo "API: http://localhost:$${API_PORT:-18080}"
@@ -33,7 +38,17 @@ logs: ## Follow the service logs
 	$(COMPOSE) logs --follow
 
 schema: ## Write the schema of main, and upload it if REHEARSAL_TOKEN is set
-	@scripts/schema.sh
+	@$(MAKE) --no-print-directory bin-secrets
+	@$(WITH_SECRETS) scripts/schema.sh
+
+bin-secrets:
+	@go build -o bin/secrets ./cmd/secrets
+
+aws-login: ## Sign in to your own AWS account, for the secrets
+	AWS_CONFIG_FILE="$$REHEARSAL_AWS_CONFIG_FILE" aws sso login --profile "$$REHEARSAL_AWS_PROFILE"
+
+secrets: bin-secrets ## Show the names of the secrets in AWS
+	@bin/secrets list
 
 generate: ## Rebuild code from the API contract and the SQL queries
 	$(TOOL) oapi-codegen -config api/server.codegen.yaml api/openapi.yaml
@@ -60,7 +75,7 @@ test-go: ## Run the Go tests (set TEST_DATABASE_URL to include the database)
 build: build-go ## Build everything
 	pnpm build
 
-build-go: ## Build the four programs into bin/
+build-go: ## Build all programs into bin/
 	go build -trimpath -ldflags '$(LDFLAGS)' -o bin/ ./cmd/...
 
 check: lint test build ## Run what CI runs

@@ -28,5 +28,5 @@ echo "bin/schema.sql has the schema of $(git log -1 --format='%h, %s' origin/mai
 if [ -n "${REHEARSAL_TOKEN:-}" ]; then
   go run ./cmd/rehearse schema --project "$project" bin/schema.sql
 else
-  echo "To upload it, set REHEARSAL_TOKEN in .env. See docs/api-tokens.md."
+  echo "To upload it, add REHEARSAL_TOKEN to your secrets. See docs/api-tokens.md."
 fi

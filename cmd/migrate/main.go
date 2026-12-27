@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/aws"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/postgres"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/config"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/lifecycle"
@@ -14,6 +15,9 @@ import (
 func main() { lifecycle.Main(run) }
 
 func run(ctx context.Context) error {
+	if err := aws.LoadEnv(ctx); err != nil {
+		return err
+	}
 	cfg, err := config.Load[config.Common]()
 	if err != nil {
 		return err

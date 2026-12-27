@@ -27,12 +27,12 @@ A public server needs its own app, with its own address in both URLs.
 
 On the page of the new app, copy the **Client ID**. Then choose **Credentials** on the left, or stay on **General** in the older layout, and create a new client secret. Copy it at once, because GitHub shows it only once.
 
-Put both into `.env`, together with the logins that may sign in:
+Put both into your [secrets](secrets.md), together with the logins that may sign in:
 
 ```bash
-GITHUB_CLIENT_ID=Iv23...
-GITHUB_CLIENT_SECRET=...
-SIGN_IN_ALLOWED=your-login
+export GITHUB_CLIENT_ID=Iv23... SIGN_IN_ALLOWED=your-login
+read -rs GITHUB_CLIENT_SECRET && export GITHUB_CLIENT_SECRET   # paste it, then press Enter
+bin/secrets push GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET SIGN_IN_ALLOWED
 ```
 
 Never commit the secret. If it leaks, delete it on the same page and generate a new one.

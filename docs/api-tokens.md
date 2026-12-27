@@ -40,6 +40,6 @@ After you merge a migration of Migration Rehearsal itself, run:
 make schema
 ```
 
-It makes an empty database, runs the migrations of `main` in it, and writes the schema to `bin/schema.sql`. With `REHEARSAL_TOKEN` in `.env`, it also uploads it to the project `rehearsal`. For another name, use `make schema PROJECT=name`.
+It makes an empty database, runs the migrations of `main` in it, and writes the schema to `bin/schema.sql`. With `REHEARSAL_TOKEN` in your [secrets](secrets.md), it also uploads it to the project `rehearsal`. For another name, use `make schema PROJECT=name`.
 
 It never looks at your development database, which may already have migrations that are not on `main`.

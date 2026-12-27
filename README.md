@@ -19,7 +19,7 @@ Load `.env` again in every new terminal.
 
 Open http://localhost:5173 and choose **Continue as local developer**. On the page **System status**, all three parts should say **Working**.
 
-To sign in with GitHub instead, see [docs/github-sign-in.md](docs/github-sign-in.md). To check the migrations of pull requests, see [docs/github-pull-requests.md](docs/github-pull-requests.md). For your own CI and scripts, see [docs/api-tokens.md](docs/api-tokens.md).
+To sign in with GitHub instead, see [docs/github-sign-in.md](docs/github-sign-in.md). To check the migrations of pull requests, see [docs/github-pull-requests.md](docs/github-pull-requests.md). For your own CI and scripts, see [docs/api-tokens.md](docs/api-tokens.md). Secrets live in AWS: see [docs/secrets.md](docs/secrets.md).
 
 From another terminal:
 
@@ -43,7 +43,7 @@ go run ./cmd/rehearse run --schema test/scenarios/shop/schema.sql --one-transact
 
 ```
 api/                 The API contract; Go and TypeScript are generated from it
-cmd/                 api, worker, migrate, rehearse
+cmd/                 api, worker, migrate, rehearse, secrets
 internal/domain      Product rules, with no I/O
 internal/app         Use cases and the interfaces they need
 internal/engine      Test data, traffic, locks, verdict and safer versions
@@ -53,6 +53,7 @@ internal/platform    Config, logging, errors, start and stop
 db/                  Migrations and queries
 web/apps/console     The React console
 web/packages         ui (Kinetic UI, Ocean theme), api-client, config
+infra/               Terraform for AWS
 deploy/              Dockerfiles and Compose files
 scripts/             Helpers for development
 docs/adr             Why things are the way they are
@@ -76,5 +77,8 @@ docs/adr             Why things are the way they are
 | `SIGN_IN_ALLOWED` | none; GitHub logins, separated by commas | api |
 | `REHEARSAL_URL` | `http://localhost:8080` | rehearse |
 | `REHEARSAL_TOKEN` | none; needed by `check` and `schema` | rehearse |
+| `REHEARSAL_SECRET_ID` | none; the secret in AWS with all other settings that are secret | all but rehearse |
+| `REHEARSAL_AWS_REGION`, `REHEARSAL_AWS_ACCOUNT` | none; needed for a secret | all but rehearse |
+| `REHEARSAL_AWS_PROFILE`, `REHEARSAL_AWS_CONFIG_FILE` | none; for your own machine only | secrets, worker |
 | `WORKER_ID` | host name | worker |
 | `WORKER_HEARTBEAT_INTERVAL` | `5s` | worker |
