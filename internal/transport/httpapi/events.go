@@ -56,7 +56,7 @@ func (e eventStream) VisitWatchRehearsalResponse(w http.ResponseWriter) error {
 		}
 		return nil
 	}
-	status, err := e.deps.Rehearsals.Watch(ctx, e.id, e.after, func(events []rehearsal.Event) error {
+	status, err := e.deps.Rehearsals.Watch(ctx, who(ctx), e.id, e.after, func(events []rehearsal.Event) error {
 		if !started {
 			started = true
 			// The server's read timeout would otherwise end the stream.

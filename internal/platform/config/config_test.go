@@ -15,6 +15,7 @@ func clearEnv(t *testing.T) {
 	for _, name := range []string{
 		"APP_ENV", "LOG_LEVEL", "DATABASE_URL", "API_ADDR", "SHUTDOWN_TIMEOUT",
 		"WORKER_STALE_AFTER", "WORKER_ID", "WORKER_HEARTBEAT_INTERVAL",
+		"PUBLIC_URL", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "SIGN_IN_ALLOWED",
 	} {
 		t.Setenv(name, "")
 		if err := os.Unsetenv(name); err != nil {
@@ -57,6 +58,44 @@ func TestLoadRejectsBadValues(t *testing.T) {
 			}
 			if strings.Contains(err.Error(), "hunter2") {
 				t.Fatal("the error message leaked a password")
+			}
+		})
+	}
+}
+
+func TestSignInSettings(t *testing.T) {
+	github := map[string]string{"GITHUB_CLIENT_ID": "id", "GITHUB_CLIENT_SECRET": "s3cret", "SIGN_IN_ALLOWED": "asha,daniel"}
+	cases := map[string]struct {
+		set  map[string]string
+		want string // empty if the settings are fine
+	}{
+		"development":      {nil, ""},
+		"with GitHub":      {github, ""},
+		"production":       {map[string]string{"APP_ENV": "production", "PUBLIC_URL": "https://r.example"}, ""},
+		"nobody can enter": {map[string]string{"APP_ENV": "production", "PUBLIC_URL": "https://r.example", "GITHUB_CLIENT_ID": "", "GITHUB_CLIENT_SECRET": ""}, "GITHUB_CLIENT_ID"},
+		"no HTTPS":         {map[string]string{"APP_ENV": "production", "PUBLIC_URL": "http://r.example"}, "https://"},
+		"half":             {map[string]string{"GITHUB_CLIENT_SECRET": ""}, "set both"},
+		"nobody invited":   {map[string]string{"SIGN_IN_ALLOWED": ""}, "SIGN_IN_ALLOWED"},
+		"with a path":      {map[string]string{"PUBLIC_URL": "https://r.example/app"}, "PUBLIC_URL"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv("DATABASE_URL", "postgres://u:p@h/d")
+			if name != "development" {
+				for key, value := range github {
+					t.Setenv(key, value)
+				}
+			}
+			for key, value := range c.set {
+				t.Setenv(key, value)
+			}
+			cfg, err := config.Load[config.API]()
+			if (c.want == "") != (err == nil) || (err != nil && (!strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "s3cret"))) {
+				t.Fatalf("Load() = %v, want %q", err, c.want)
+			}
+			if name == "production" && cfg.LocalAccount() {
+				t.Error("the local account exists in production")
 			}
 		})
 	}

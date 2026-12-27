@@ -14,7 +14,7 @@ import (
 
 // CreateRehearsal implements POST /api/v1/rehearsals.
 func (s server) CreateRehearsal(ctx context.Context, req oas.CreateRehearsalRequestObject) (oas.CreateRehearsalResponseObject, error) {
-	r, err := s.deps.Rehearsals.Create(ctx, rehearsal.Spec{
+	r, err := s.deps.Rehearsals.Create(ctx, who(ctx), rehearsal.Spec{
 		Name: req.Body.Name, SchemaSQL: req.Body.SchemaSql, MigrationSQL: req.Body.MigrationSql,
 		Settings: fromSettings(req.Body.Settings),
 	})
@@ -26,7 +26,7 @@ func (s server) CreateRehearsal(ctx context.Context, req oas.CreateRehearsalRequ
 
 // GetRehearsal implements GET /api/v1/rehearsals/{id}.
 func (s server) GetRehearsal(ctx context.Context, req oas.GetRehearsalRequestObject) (oas.GetRehearsalResponseObject, error) {
-	r, err := s.deps.Rehearsals.Get(ctx, req.Id.String())
+	r, err := s.deps.Rehearsals.Get(ctx, who(ctx), req.Id.String())
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +35,7 @@ func (s server) GetRehearsal(ctx context.Context, req oas.GetRehearsalRequestObj
 
 // CancelRehearsal implements POST /api/v1/rehearsals/{id}/cancel.
 func (s server) CancelRehearsal(ctx context.Context, req oas.CancelRehearsalRequestObject) (oas.CancelRehearsalResponseObject, error) {
-	r, err := s.deps.Rehearsals.Cancel(ctx, req.Id.String())
+	r, err := s.deps.Rehearsals.Cancel(ctx, who(ctx), req.Id.String())
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +44,7 @@ func (s server) CancelRehearsal(ctx context.Context, req oas.CancelRehearsalRequ
 
 // RehearseSafer implements POST /api/v1/rehearsals/{id}/safer.
 func (s server) RehearseSafer(ctx context.Context, req oas.RehearseSaferRequestObject) (oas.RehearseSaferResponseObject, error) {
-	r, err := s.deps.Rehearsals.CreateSafer(ctx, req.Id.String())
+	r, err := s.deps.Rehearsals.CreateSafer(ctx, who(ctx), req.Id.String())
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func (s server) ListRehearsals(ctx context.Context, req oas.ListRehearsalsReques
 	}
 	set(&filter.Search, req.Params.Search)
 	set(&limit, req.Params.Limit)
-	page, err := s.deps.Rehearsals.List(ctx, filter, limit)
+	page, err := s.deps.Rehearsals.List(ctx, who(ctx), filter, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +95,7 @@ func (s server) ListRehearsals(ctx context.Context, req oas.ListRehearsalsReques
 
 // GetRehearsalStats implements GET /api/v1/rehearsal-stats.
 func (s server) GetRehearsalStats(ctx context.Context, _ oas.GetRehearsalStatsRequestObject) (oas.GetRehearsalStatsResponseObject, error) {
-	stats, err := s.deps.Rehearsals.Stats(ctx)
+	stats, err := s.deps.Rehearsals.Stats(ctx, who(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +107,7 @@ func (s server) GetRehearsalStats(ctx context.Context, _ oas.GetRehearsalStatsRe
 
 // GetReport implements GET /api/v1/rehearsals/{id}/report.
 func (s server) GetReport(ctx context.Context, req oas.GetReportRequestObject) (oas.GetReportResponseObject, error) {
-	report, err := s.deps.Rehearsals.Report(ctx, req.Id.String())
+	report, err := s.deps.Rehearsals.Report(ctx, who(ctx), req.Id.String())
 	if err != nil {
 		return nil, err
 	}

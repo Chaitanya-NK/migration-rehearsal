@@ -2,7 +2,7 @@
 
 Test a PostgreSQL migration before production does. Migration Rehearsal will run it on a throwaway database under simulated traffic, show what it blocks, and try a safer version.
 
-**Status: milestone 4.** You can rehearse a migration from the console or the command line, watch it live, and read a full report. If it is not safe, the tool writes a safer version, rehearses that too, and compares the two. A second run with fewer rows shows how the times grow with the table.
+**Status: milestone 5.** People sign in with GitHub, and every team sees only its own rehearsals. You can rehearse a migration from the console or the command line, watch it live, and read a full report. If it is not safe, the tool writes a safer version, rehearses that too, and compares the two. A second run with fewer rows shows how the times grow with the table.
 
 ## Start
 
@@ -17,7 +17,9 @@ make dev
 
 Load `.env` again in every new terminal.
 
-Open http://localhost:5173/system. All three parts should say **Working**.
+Open http://localhost:5173 and choose **Continue as local developer**. On the page **System status**, all three parts should say **Working**.
+
+To sign in with GitHub instead, see [docs/github-sign-in.md](docs/github-sign-in.md).
 
 From another terminal:
 
@@ -65,5 +67,8 @@ docs/adr             Why things are the way they are
 | `API_ADDR` | `:8080` | api |
 | `SHUTDOWN_TIMEOUT` | `15s` | api |
 | `WORKER_STALE_AFTER` | `20s` | api |
+| `PUBLIC_URL` | `http://localhost:5173` | api |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | none; required in production | api |
+| `SIGN_IN_ALLOWED` | none; GitHub logins, separated by commas | api |
 | `WORKER_ID` | host name | worker |
 | `WORKER_HEARTBEAT_INTERVAL` | `5s` | worker |

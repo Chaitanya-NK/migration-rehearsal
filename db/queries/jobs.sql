@@ -62,7 +62,9 @@ UPDATE rehearsals r SET status = 'failed', finished_at = now(), problem = sqlc.a
 -- The worker that has the job notices that it is gone, and stops.
 -- name: CancelRehearsal :execrows
 WITH gone AS (
-    DELETE FROM rehearsal_jobs j WHERE j.rehearsal_id = sqlc.arg(id) RETURNING j.rehearsal_id
+    DELETE FROM rehearsal_jobs j USING rehearsals o
+    WHERE j.rehearsal_id = sqlc.arg(id) AND o.id = j.rehearsal_id AND o.org_id = sqlc.arg(org_id)
+    RETURNING j.rehearsal_id
 )
 UPDATE rehearsals r SET status = 'cancelled', finished_at = now() FROM gone WHERE r.id = gone.rehearsal_id;
 

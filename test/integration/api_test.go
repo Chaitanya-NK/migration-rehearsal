@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -23,15 +24,32 @@ import (
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/transport/httpapi"
 )
 
+// site is an address, with a browser that is signed in there.
+type site struct {
+	URL     string
+	Browser *http.Client
+}
+
+func newBrowser(t *testing.T) *http.Client {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Client{Jar: jar}
+}
+
 // newAPI serves the real API, on a real database.
-func newAPI(t *testing.T) (*apiclient.ClientWithResponses, string, *pgxpool.Pool) {
+func newAPI(t *testing.T) (*apiclient.ClientWithResponses, site, *pgxpool.Pool) {
 	t.Helper()
 	pool, _ := newDatabase(t)
+	newID := func() string { return uuid.Must(uuid.NewV7()).String() }
 	srv := httptest.NewUnstartedServer(httpapi.New(httpapi.Deps{
 		Log: slog.New(slog.DiscardHandler), Database: pool,
+		Auth: httpapi.Auth{Local: true, Accounts: app.Accounts{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID}},
 		Rehearsals: app.Rehearsals{
 			Store: postgres.NewRehearsals(pool), Now: time.Now,
-			NewID:    func() string { return uuid.Must(uuid.NewV7()).String() },
+			NewID:    newID,
 			CheckSQL: func(sql string) error { _, err := runner.Split(sql); return err },
 			FindHints: func(sql string, one bool) []rehearsal.Hint {
 				return []rehearsal.Hint{{Note: rehearsal.Note{Line: 1, Text: fmt.Sprint(sql, one)}}}
@@ -41,11 +59,15 @@ func newAPI(t *testing.T) (*apiclient.ClientWithResponses, string, *pgxpool.Pool
 	srv.Config.ReadTimeout = 3 * time.Second // a live stream must survive this
 	srv.Start()
 	t.Cleanup(srv.Close)
-	client, err := apiclient.NewClientWithResponses(srv.URL)
+	browser := newBrowser(t)
+	client, err := apiclient.NewClientWithResponses(srv.URL, apiclient.WithHTTPClient(browser))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return client, srv.URL, pool
+	if res, err := client.SignInLocallyWithResponse(t.Context()); err != nil || res.StatusCode() != http.StatusNoContent {
+		t.Fatalf("sign in: %v, %s", err, res.Body)
+	}
+	return client, site{srv.URL, browser}, pool
 }
 
 func TestCreateAndReadRehearsals(t *testing.T) {
@@ -132,7 +154,7 @@ func TestAPIExplainsBadRequests(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			req, err := http.NewRequestWithContext(t.Context(), c.method, address+"/api/v1/rehearsals"+c.path, bytes.NewBufferString(c.body))
+			req, err := http.NewRequestWithContext(t.Context(), c.method, address.URL+"/api/v1/rehearsals"+c.path, bytes.NewBufferString(c.body))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -140,7 +162,7 @@ func TestAPIExplainsBadRequests(t *testing.T) {
 			if c.site != "" {
 				req.Header.Set("Sec-Fetch-Site", c.site)
 			}
-			res, err := http.DefaultClient.Do(req)
+			res, err := address.Browser.Do(req)
 			if err != nil {
 				t.Fatal(err)
 			}

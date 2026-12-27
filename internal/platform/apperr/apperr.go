@@ -19,6 +19,7 @@ const (
 	KindNotFound
 	KindConflict
 	KindForbidden
+	KindUnauthorized // nobody is signed in
 	KindUnavailable
 )
 

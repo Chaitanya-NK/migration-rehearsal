@@ -11,4 +11,4 @@ WHERE rehearsal_id = sqlc.arg(rehearsal_id) AND id > sqlc.arg(after)
 ORDER BY id;
 
 -- name: GetRehearsalStatus :one
-SELECT status FROM rehearsals WHERE id = $1;
+SELECT status FROM rehearsals WHERE id = sqlc.arg(id) AND org_id = sqlc.arg(org_id);

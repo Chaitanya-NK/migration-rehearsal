@@ -47,11 +47,16 @@ func (q *Queries) AppendEvent(ctx context.Context, arg AppendEventParams) (int64
 }
 
 const getRehearsalStatus = `-- name: GetRehearsalStatus :one
-SELECT status FROM rehearsals WHERE id = $1
+SELECT status FROM rehearsals WHERE id = $1 AND org_id = $2
 `
 
-func (q *Queries) GetRehearsalStatus(ctx context.Context, id uuid.UUID) (string, error) {
-	row := q.db.QueryRow(ctx, getRehearsalStatus, id)
+type GetRehearsalStatusParams struct {
+	ID    uuid.UUID
+	OrgID uuid.UUID
+}
+
+func (q *Queries) GetRehearsalStatus(ctx context.Context, arg GetRehearsalStatusParams) (string, error) {
+	row := q.db.QueryRow(ctx, getRehearsalStatus, arg.ID, arg.OrgID)
 	var status string
 	err := row.Scan(&status)
 	return status, err

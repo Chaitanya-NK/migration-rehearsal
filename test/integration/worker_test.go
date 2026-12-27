@@ -22,10 +22,24 @@ import (
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/transport/apiclient"
 )
 
+// testOrg returns the only organization of a test database.
+func testOrg(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	var id string
+	err := pool.QueryRow(t.Context(), "SELECT id FROM organizations").Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = pool.QueryRow(t.Context(), "INSERT INTO organizations VALUES (gen_random_uuid(), 'o', now()) RETURNING id").Scan(&id)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 func addRehearsal(t *testing.T, pool *pgxpool.Pool) string {
 	t.Helper()
 	r := rehearsal.Rehearsal{
-		ID: uuid.Must(uuid.NewV7()).String(), Status: rehearsal.Queued, CreatedAt: time.Now(),
+		OrgID: testOrg(t, pool), ID: uuid.Must(uuid.NewV7()).String(), Status: rehearsal.Queued, CreatedAt: time.Now(),
 		Spec: rehearsal.Spec{Name: "n", SchemaSQL: "s", MigrationSQL: "m", Settings: rehearsal.DefaultSettings()},
 	}
 	if err := postgres.NewRehearsals(pool).Create(t.Context(), r); err != nil {
@@ -37,6 +51,7 @@ func addRehearsal(t *testing.T, pool *pgxpool.Pool) string {
 func TestJobQueue(t *testing.T) {
 	pool, _ := newDatabase(t)
 	ctx, jobs, store := t.Context(), postgres.NewJobs(pool), postgres.NewRehearsals(pool)
+	org := testOrg(t, pool)
 	claim := func(worker string, lease time.Duration) *app.Job {
 		t.Helper()
 		job, err := jobs.Claim(ctx, worker, lease)
@@ -47,7 +62,7 @@ func TestJobQueue(t *testing.T) {
 	}
 	status := func(id string) rehearsal.Status {
 		t.Helper()
-		r, err := store.Get(ctx, id)
+		r, err := store.Get(ctx, org, id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -103,12 +118,12 @@ func TestJobQueue(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	report, err := store.Report(ctx, first)
+	report, err := store.Report(ctx, org, first)
 	if err != nil || report == nil || report.Tables[0].Rows != 3 {
 		t.Errorf("Report() = %+v, %v", report, err)
 	}
-	done, _ := store.Get(ctx, first)
-	failed, _ := store.Get(ctx, second)
+	done, _ := store.Get(ctx, org, first)
+	failed, _ := store.Get(ctx, org, second)
 	if done.Status != rehearsal.Finished || done.Verdict != rehearsal.VerdictRisky || done.FinishedAt == nil ||
 		failed.Status != rehearsal.Failed || failed.Problem != "Bad schema." {
 		t.Errorf("at the end: %+v and %+v", done, failed)
@@ -253,7 +268,7 @@ func TestWorkerCleansUpAfterACrash(t *testing.T) {
 
 	startWorker(t, engine, pool, id)
 	eventually(t, "the job is taken again", func() bool {
-		r, err := postgres.NewRehearsals(pool).Get(t.Context(), rehearsalID)
+		r, err := postgres.NewRehearsals(pool).Get(t.Context(), testOrg(t, pool), rehearsalID)
 		return err == nil && r.Status == rehearsal.Failed // its schema is nonsense
 	})
 	if !gone(socketFolder(t, crashed)) {

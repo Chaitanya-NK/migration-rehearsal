@@ -28,6 +28,7 @@ type Deps struct {
 	Database   app.Pinger
 	System     app.SystemStatus
 	Rehearsals app.Rehearsals
+	Auth       Auth
 	// Closing is closed when the server stops, which ends the live streams.
 	Closing <-chan struct{}
 }
@@ -66,7 +67,17 @@ func New(deps Deps) http.Handler {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
-	strict := oas.NewStrictHandlerWithOptions(server{deps}, nil, oas.StrictHTTPServerOptions{
+	// These two are for browsers and not for programs, so they are not in the contract.
+	if deps.Auth.GitHub != nil {
+		r.Get(gitHubStart, deps.Auth.startGitHub)
+		r.Get(gitHubCallback, func(w http.ResponseWriter, r *http.Request) {
+			if err := deps.Auth.finishGitHub(w, r); err != nil {
+				deps.Log.ErrorContext(r.Context(), "sign-in failed", "error", err)
+			}
+		})
+	}
+
+	strict := oas.NewStrictHandlerWithOptions(server{deps}, []oas.StrictMiddlewareFunc{deps.Auth.requireAccount}, oas.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: badRequest, ResponseErrorHandlerFunc: fail,
 	})
 	return oas.HandlerWithOptions(strict, oas.ChiServerOptions{BaseRouter: r, ErrorHandlerFunc: badRequest})

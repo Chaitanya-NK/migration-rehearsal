@@ -10,6 +10,19 @@ import (
 	"github.com/google/uuid"
 )
 
+type Membership struct {
+	OrgID     uuid.UUID
+	UserID    uuid.UUID
+	Role      string
+	CreatedAt time.Time
+}
+
+type Organization struct {
+	ID        uuid.UUID
+	Name      string
+	CreatedAt time.Time
+}
+
 // One row per rehearsal that somebody asked for.
 type Rehearsal struct {
 	// A UUIDv7, so sorting by id also sorts by time.
@@ -35,7 +48,9 @@ type Rehearsal struct {
 	// The original, if this is a safer version that we wrote ourselves.
 	SaferOf *uuid.UUID
 	// Whether to run the migration with fewer rows too, to see how the times grow.
-	TwoSizes bool
+	TwoSizes  bool
+	OrgID     uuid.UUID
+	CreatedBy *uuid.UUID
 }
 
 // What happened during the latest attempt at a rehearsal, in order.
@@ -60,6 +75,25 @@ type RehearsalJob struct {
 type RehearsalReport struct {
 	RehearsalID uuid.UUID
 	Report      []byte
+}
+
+type Session struct {
+	// SHA-256 of the cookie, so a copy of this table lets nobody in.
+	TokenHash []byte
+	UserID    uuid.UUID
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
+type User struct {
+	ID uuid.UUID
+	// It never changes, unlike the login. 0 is the local account for development.
+	GithubID  int64
+	Login     string
+	Name      string
+	Email     string
+	AvatarUrl string
+	CreatedAt time.Time
 }
 
 // One row per running worker, refreshed every few seconds.

@@ -1,9 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { OceanTheme } from "@rehearsal/ui";
 import { RouterProvider } from "react-router";
+import { createQueryClient } from "@/lib/query-client";
 import { router } from "./router";
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1 } } });
+const queryClient = createQueryClient();
 
 export function App() {
   return (

@@ -20,16 +20,16 @@ import (
 
 // follow reads a live stream until its end. It returns the events and the data of
 // the last message. The function each may be nil.
-func follow(t *testing.T, address, id string, after int64, each func(apiclient.RehearsalEvent)) ([]apiclient.RehearsalEvent, string) {
+func follow(t *testing.T, address site, id string, after int64, each func(apiclient.RehearsalEvent)) ([]apiclient.RehearsalEvent, string) {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, address+"/api/v1/rehearsals/"+id+"/events", nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, address.URL+"/api/v1/rehearsals/"+id+"/events", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if after > 0 {
 		req.Header.Set("Last-Event-ID", strconv.FormatInt(after, 10))
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := address.Browser.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestEventsContinueWhereTheyStopped(t *testing.T) {
 		t.Errorf("after the first event, got %q", texts(rest))
 	}
 
-	res, err := http.Get(address + "/api/v1/rehearsals/" + uuid.NewString() + "/events") //nolint:noctx // a test
+	res, err := address.Browser.Get(address.URL + "/api/v1/rehearsals/" + uuid.NewString() + "/events") //nolint:noctx // a test
 	if err != nil {
 		t.Fatal(err)
 	}

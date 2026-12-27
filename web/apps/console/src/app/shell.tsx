@@ -7,7 +7,6 @@ import {
   DialogTitle,
   MenuIcon,
   PlayCircleIcon,
-  RewindIcon,
   Sheet,
   SheetContent,
   Sidebar,
@@ -15,18 +14,9 @@ import {
   SidebarSection,
 } from "@rehearsal/ui";
 import { Outlet, ScrollRestoration, useLocation, useNavigate } from "react-router";
+import { Brand } from "@/lib/brand";
+import { AccountCard } from "@/features/account";
 import { PageTransition } from "./page-transition";
-
-function Brand() {
-  return (
-    <div className="flex items-center gap-2.5 px-1.5 py-1">
-      <span className="flex size-8 items-center justify-center rounded-lg bg-accent text-accent-foreground">
-        <RewindIcon size={16} />
-      </span>
-      <span className="font-display font-semibold">Rehearsal</span>
-    </div>
-  );
-}
 
 function Navigation({ onNavigate, className }: { onNavigate?: () => void; className?: string }) {
   const { pathname } = useLocation();
@@ -47,6 +37,7 @@ function Navigation({ onNavigate, className }: { onNavigate?: () => void; classN
   return (
     <Sidebar
       header={<Brand />}
+      footer={<AccountCard />}
       className={`[&_a[aria-current=page]]:bg-surface-raised ${className ?? ""}`}
       onClick={followLink}
     >

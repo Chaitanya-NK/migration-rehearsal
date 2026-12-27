@@ -48,10 +48,12 @@ type Spec struct {
 // Rehearsal is one request, and what became of it.
 type Rehearsal struct {
 	Spec
-	ID      string
-	Status  Status
-	Verdict Verdict // empty until there is a report
-	Problem string  // why there is no report, if it failed
+	ID        string
+	OrgID     string // the organization that owns it
+	CreatedBy string // the ID of a user; empty in old ones
+	Status    Status
+	Verdict   Verdict // empty until there is a report
+	Problem   string  // why there is no report, if it failed
 	// LongestWaitMs is from the report. It is 0 if the migration was too quick to
 	// meet any request.
 	LongestWaitMs float64
@@ -72,7 +74,7 @@ func (r Rehearsal) SaferVersion(report Report, id string, now time.Time) *Rehear
 	spec.MigrationSQL = report.Safer.SQL
 	spec.Settings.OneTransaction = false // it would bring the long locks back
 	spec.Settings.Safer = false
-	return &Rehearsal{Spec: spec, ID: id, Status: Queued, SaferOf: r.ID, CreatedAt: now.UTC()}
+	return &Rehearsal{Spec: spec, ID: id, OrgID: r.OrgID, CreatedBy: r.CreatedBy, Status: Queued, SaferOf: r.ID, CreatedAt: now.UTC()}
 }
 
 // Hint is a remark about a migration that somebody is still writing.

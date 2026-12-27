@@ -28,22 +28,24 @@ type HeartbeatStore interface {
 	DeleteBefore(ctx context.Context, t time.Time) (int64, error)
 }
 
-// RehearsalStore keeps the rehearsals.
+// RehearsalStore keeps the rehearsals. Everything that takes an organization
+// behaves as if those of other organizations did not exist.
 type RehearsalStore interface {
 	Create(ctx context.Context, r rehearsal.Rehearsal) error
 	// Get returns nil when there is no such rehearsal.
-	Get(ctx context.Context, id string) (*rehearsal.Rehearsal, error)
+	Get(ctx context.Context, orgID, id string) (*rehearsal.Rehearsal, error)
 	// List returns the newest first. It leaves out the SQL, which can be large.
-	List(ctx context.Context, filter rehearsal.Filter, limit int) ([]rehearsal.Rehearsal, error)
+	List(ctx context.Context, orgID string, filter rehearsal.Filter, limit int) ([]rehearsal.Rehearsal, error)
 	// Stats covers this many days, and the first of them begins at since.
-	Stats(ctx context.Context, since time.Time, days int) (rehearsal.Stats, error)
+	Stats(ctx context.Context, orgID string, since time.Time, days int) (rehearsal.Stats, error)
 	// Cancel reports whether there was still something to cancel.
-	Cancel(ctx context.Context, id string) (bool, error)
+	Cancel(ctx context.Context, orgID, id string) (bool, error)
 	// Report returns nil when there is no report.
-	Report(ctx context.Context, id string) (*rehearsal.Report, error)
+	Report(ctx context.Context, orgID, id string) (*rehearsal.Report, error)
 	// Status is empty when there is no such rehearsal.
-	Status(ctx context.Context, id string) (rehearsal.Status, error)
-	// Events returns those with an ID above after, in order.
+	Status(ctx context.Context, orgID, id string) (rehearsal.Status, error)
+	// Events returns those with an ID above after, in order. Call Status first, to
+	// check that the organization may see them.
 	Events(ctx context.Context, id string, after int64) ([]rehearsal.Event, error)
 }
 

@@ -26,9 +26,11 @@ func (fakeStore) Latest(context.Context) (*system.Heartbeat, error) {
 	return &system.Heartbeat{WorkerID: "w1", LastSeenAt: time.Now()}, nil
 }
 
-func newHandler(dbErr error) http.Handler {
+func newHandler(dbErr error) http.Handler { return newHandlerWithAuth(dbErr, Auth{}) }
+
+func newHandlerWithAuth(dbErr error, auth Auth) http.Handler {
 	log := slog.New(slog.DiscardHandler)
-	return New(Deps{Log: log, Database: fakeDB{dbErr}, System: app.SystemStatus{
+	return New(Deps{Auth: auth, Log: log, Database: fakeDB{dbErr}, System: app.SystemStatus{
 		Database: fakeDB{dbErr}, Heartbeats: fakeStore{}, Now: time.Now, Log: log,
 		Version: "test", StaleAfter: time.Minute, Timeout: time.Second,
 	}})

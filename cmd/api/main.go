@@ -5,10 +5,12 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/github"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/postgres"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
@@ -45,7 +47,16 @@ func run(ctx context.Context) error {
 		return out
 	}
 	closing := make(chan struct{})
+	newID := func() string { return uuid.Must(uuid.NewV7()).String() }
+	auth := httpapi.Auth{
+		Accounts: app.Accounts{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID, Allowed: cfg.SignInAllowed},
+		Local:    cfg.LocalAccount(), Secure: cfg.Secure(),
+	}
+	if cfg.HasGitHub() {
+		auth.GitHub = github.NewSignIn(cfg.GitHubClientID, cfg.GitHubClientSecret, strings.TrimSuffix(cfg.PublicURL, "/")+"/api/v1/auth/github/callback")
+	}
 	handler := httpapi.New(httpapi.Deps{
+		Auth:     auth,
 		Closing:  closing,
 		Log:      log,
 		Database: pool,
@@ -55,7 +66,7 @@ func run(ctx context.Context) error {
 		},
 		Rehearsals: app.Rehearsals{
 			Store: postgres.NewRehearsals(pool), Now: time.Now, CheckSQL: checkSQL, FindHints: findHints,
-			NewID: func() string { return uuid.Must(uuid.NewV7()).String() },
+			NewID: newID,
 		},
 	})
 	// WriteTimeout stays unset, because a live stream can last for many minutes.
