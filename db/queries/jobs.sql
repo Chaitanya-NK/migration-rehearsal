@@ -47,6 +47,8 @@ WITH done AS (
     RETURNING j.rehearsal_id
 ), saved AS (
     INSERT INTO rehearsal_reports (rehearsal_id, report) SELECT done.rehearsal_id, sqlc.arg(report) FROM done
+), news AS ( -- the original has the news about its safer version
+    INSERT INTO rehearsal_news (rehearsal_id) SELECT done.rehearsal_id FROM done JOIN rehearsals o ON o.id = done.rehearsal_id WHERE o.safer_of IS NULL
 )
 UPDATE rehearsals r SET status = 'finished', finished_at = now(), verdict = sqlc.arg(verdict), longest_wait_ms = sqlc.arg(longest_wait_ms)
 FROM done WHERE r.id = done.rehearsal_id;
@@ -56,6 +58,8 @@ WITH done AS (
     DELETE FROM rehearsal_jobs j
     WHERE j.rehearsal_id = sqlc.arg(id) AND j.leased_by = sqlc.arg(worker_id) AND j.attempts = sqlc.arg(attempt)
     RETURNING j.rehearsal_id
+), news AS (
+    INSERT INTO rehearsal_news (rehearsal_id) SELECT done.rehearsal_id FROM done JOIN rehearsals o ON o.id = done.rehearsal_id WHERE o.safer_of IS NULL
 )
 UPDATE rehearsals r SET status = 'failed', finished_at = now(), problem = sqlc.arg(problem) FROM done WHERE r.id = done.rehearsal_id;
 

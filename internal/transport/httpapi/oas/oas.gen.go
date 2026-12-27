@@ -336,7 +336,10 @@ type Hint struct {
 
 // Invitation defines model for Invitation.
 type Invitation struct {
-	CreatedAt time.Time          `json:"createdAt"`
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Email Where we sent the link
+	Email     *string            `json:"email,omitempty"`
 	ExpiresAt time.Time          `json:"expiresAt"`
 	Id        openapi_types.UUID `json:"id"`
 
@@ -407,6 +410,9 @@ type NewConnection struct {
 
 // NewInvitation defines model for NewInvitation.
 type NewInvitation struct {
+	// Email Where we send the link, if this server can send emails
+	Email *string `json:"email,omitempty"`
+
 	// Login The only GitHub username that may use it. Without one
 	Login *string `json:"login,omitempty"`
 	Role  Role    `json:"role"`
@@ -457,6 +463,31 @@ type Note struct {
 	// Line In the original migration. 0 if it is about all of it.
 	Line int    `json:"line"`
 	Text string `json:"text"`
+}
+
+// Notifications defines model for Notifications.
+type Notifications struct {
+	// Available False if this server cannot send emails
+	Available bool `json:"available"`
+
+	// Dangerous Any rehearsal of the team is dangerous
+	Dangerous bool `json:"dangerous"`
+
+	// Email Your address at GitHub. Missing if we may not see it.
+	Email *string `json:"email,omitempty"`
+
+	// Failed Any rehearsal of the team has no result
+	Failed bool `json:"failed"`
+
+	// Mine A rehearsal is over that you started, whatever the verdict is
+	Mine bool `json:"mine"`
+}
+
+// NotificationsChange defines model for NotificationsChange.
+type NotificationsChange struct {
+	Dangerous *bool `json:"dangerous,omitempty"`
+	Failed    *bool `json:"failed,omitempty"`
+	Mine      *bool `json:"mine,omitempty"`
 }
 
 // Organization defines model for Organization.
@@ -957,6 +988,9 @@ type AcceptInvitationJSONRequestBody AcceptInvitationJSONBody
 // LookAtInvitationJSONRequestBody defines body for LookAtInvitation for application/json ContentType.
 type LookAtInvitationJSONRequestBody LookAtInvitationJSONBody
 
+// ChangeNotificationsJSONRequestBody defines body for ChangeNotifications for application/json ContentType.
+type ChangeNotificationsJSONRequestBody = NotificationsChange
+
 // SwitchTeamJSONRequestBody defines body for SwitchTeam for application/json ContentType.
 type SwitchTeamJSONRequestBody SwitchTeamJSONBody
 
@@ -1016,6 +1050,12 @@ type ServerInterface interface {
 	// GetMe Say who is signed in
 	// (GET /api/v1/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// GetNotifications Read what you get an email about in this team
+	// (GET /api/v1/me/notifications)
+	GetNotifications(w http.ResponseWriter, r *http.Request)
+	// ChangeNotifications Choose what you get an email about
+	// (PATCH /api/v1/me/notifications)
+	ChangeNotifications(w http.ResponseWriter, r *http.Request)
 	// SwitchTeam Work in another of your teams
 	// (PUT /api/v1/me/organization)
 	SwitchTeam(w http.ResponseWriter, r *http.Request)
@@ -1156,6 +1196,18 @@ func (_ Unimplemented) LookAtInvitation(w http.ResponseWriter, r *http.Request) 
 // GetMe Say who is signed in
 // (GET /api/v1/me)
 func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetNotifications Read what you get an email about in this team
+// (GET /api/v1/me/notifications)
+func (_ Unimplemented) GetNotifications(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ChangeNotifications Choose what you get an email about
+// (PATCH /api/v1/me/notifications)
+func (_ Unimplemented) ChangeNotifications(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1496,6 +1548,34 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetNotifications operation middleware
+func (siw *ServerInterfaceWrapper) GetNotifications(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetNotifications(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ChangeNotifications operation middleware
+func (siw *ServerInterfaceWrapper) ChangeNotifications(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangeNotifications(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2333,6 +2413,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/api/v1/me/organization", wrapper.SwitchTeam)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/me/notifications", wrapper.GetNotifications)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/api/v1/me/notifications", wrapper.ChangeNotifications)
+	})
+	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/api/v1/team", wrapper.DeleteTeam)
 	})
 	r.Group(func(r chi.Router) {
@@ -2739,6 +2825,83 @@ type GetMedefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response GetMedefaultApplicationProblemPlusJSONResponse) VisitGetMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetNotificationsRequestObject struct {
+}
+
+type GetNotificationsResponseObject interface {
+	VisitGetNotificationsResponse(w http.ResponseWriter) error
+}
+
+type GetNotifications200JSONResponse Notifications
+
+func (response GetNotifications200JSONResponse) VisitGetNotificationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetNotificationsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetNotificationsdefaultApplicationProblemPlusJSONResponse) VisitGetNotificationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeNotificationsRequestObject struct {
+	Body *ChangeNotificationsJSONRequestBody
+}
+
+type ChangeNotificationsResponseObject interface {
+	VisitChangeNotificationsResponse(w http.ResponseWriter) error
+}
+
+type ChangeNotifications200JSONResponse Notifications
+
+func (response ChangeNotifications200JSONResponse) VisitChangeNotificationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeNotificationsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ChangeNotificationsdefaultApplicationProblemPlusJSONResponse) VisitChangeNotificationsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -3935,6 +4098,12 @@ type StrictServerInterface interface {
 	// GetMe Say who is signed in
 	// (GET /api/v1/me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// GetNotifications Read what you get an email about in this team
+	// (GET /api/v1/me/notifications)
+	GetNotifications(ctx context.Context, request GetNotificationsRequestObject) (GetNotificationsResponseObject, error)
+	// ChangeNotifications Choose what you get an email about
+	// (PATCH /api/v1/me/notifications)
+	ChangeNotifications(ctx context.Context, request ChangeNotificationsRequestObject) (ChangeNotificationsResponseObject, error)
 	// SwitchTeam Work in another of your teams
 	// (PUT /api/v1/me/organization)
 	SwitchTeam(ctx context.Context, request SwitchTeamRequestObject) (SwitchTeamResponseObject, error)
@@ -4277,6 +4446,61 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMeResponseObject); ok {
 		if err := validResponse.VisitGetMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetNotifications operation middleware
+func (sh *strictHandler) GetNotifications(w http.ResponseWriter, r *http.Request) {
+	var request GetNotificationsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetNotifications(ctx, request.(GetNotificationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetNotifications")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetNotificationsResponseObject); ok {
+		if err := validResponse.VisitGetNotificationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ChangeNotifications operation middleware
+func (sh *strictHandler) ChangeNotifications(w http.ResponseWriter, r *http.Request) {
+	var request ChangeNotificationsRequestObject
+
+	var body ChangeNotificationsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ChangeNotifications(ctx, request.(ChangeNotificationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeNotifications")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ChangeNotificationsResponseObject); ok {
+		if err := validResponse.VisitChangeNotificationsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

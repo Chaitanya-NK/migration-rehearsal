@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/message"
 )
 
 // fakeAWS answers like STS and Secrets Manager, with one secret called rehearsal/dev.
@@ -16,6 +18,8 @@ type fakeAWS struct {
 	account string
 	value   string // empty before the first write
 	keys    []string
+	sent    []string // the requests to SES
+	refuse  bool     // SES says no
 }
 
 func (f *fakeAWS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -23,6 +27,16 @@ func (f *fakeAWS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	key, _, _ := strings.Cut(after, "/")
 	f.keys = append(f.keys, key)
 	body, _ := io.ReadAll(r.Body)
+	if strings.HasPrefix(r.URL.Path, "/v2/email/") {
+		w.Header().Set("Content-Type", "application/json")
+		if f.refuse {
+			w.WriteHeader(http.StatusBadRequest)
+		} else {
+			f.sent = append(f.sent, string(body))
+		}
+		_, _ = io.WriteString(w, `{"MessageId":"1"}`)
+		return
+	}
 	_, action, isJSON := strings.Cut(r.Header.Get("X-Amz-Target"), ".")
 	if !isJSON {
 		w.Header().Set("Content-Type", "text/xml")
@@ -136,5 +150,33 @@ func TestLoadEnv(t *testing.T) {
 	t.Setenv(SecretIDVariable, "rehearsal/dev")
 	if err := LoadEnv(t.Context()); err != nil || os.Getenv("GITHUB_CLIENT_SECRET") != "from AWS" || os.Getenv("SIGN_IN_ALLOWED") != "mine" {
 		t.Errorf("LoadEnv() = %v, %q, %q", err, os.Getenv("GITHUB_CLIENT_SECRET"), os.Getenv("SIGN_IN_ALLOWED"))
+	}
+}
+
+func TestMailer(t *testing.T) {
+	fake, settings := start(t)
+	m := NewMailer(settings, "rehearsal@r.example")
+	email := message.Email{To: "asha@x", Subject: "Höher", Text: "text", HTML: "<p>html</p>"}
+	if len(fake.keys) != 0 {
+		t.Error("it signed in before the first email")
+	}
+	fake.refuse = true
+	if err := m.Send(t.Context(), email); err == nil {
+		t.Error("it did not notice the refusal")
+	}
+	fake.refuse = false
+	for range 2 {
+		if err := m.Send(t.Context(), email); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Who we are, the refusal, who we are again, and two emails.
+	if len(fake.sent) != 2 || len(fake.keys) != 5 {
+		t.Errorf("%d emails with %d requests", len(fake.sent), len(fake.keys))
+	}
+	for _, want := range []string{`rehearsal@r.example`, `Migration Rehearsal`, `"ToAddresses":["asha@x"]`, `Höher`} {
+		if !strings.Contains(fake.sent[0], want) {
+			t.Errorf("the request has no %s: %s", want, fake.sent[0])
+		}
 	}
 }

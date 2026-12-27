@@ -64,7 +64,11 @@ func run(ctx context.Context) error {
 		Now: time.Now, NewID: newID,
 	}
 	cleaner := app.Cleaner{DeleteOld: postgres.NewRehearsals(pool).DeleteOld, Now: time.Now, Log: log, Every: time.Hour}
-	background := []func(context.Context) error{heartbeat.Run, cleaner.Run}
+	post := app.Post{Store: postgres.NewMail(pool), Site: cfg.PublicURL, Now: time.Now, Log: log, Poll: 3 * time.Second}
+	if cfg.EmailFrom != "" {
+		post.Mailer = aws.NewMailer(aws.FromEnv(), cfg.EmailFrom)
+	}
+	background := []func(context.Context) error{heartbeat.Run, cleaner.Run, post.Run}
 	if cfg.PrivateKey != "" {
 		host, err := github.NewApp(cfg.GitHubClientID, cfg.PrivateKey)
 		if err != nil {

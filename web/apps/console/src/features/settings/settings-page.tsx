@@ -19,6 +19,7 @@ import { api } from "@/lib/api";
 import { Card } from "@/lib/card";
 import { Page } from "@/lib/page";
 import { useMe } from "@/lib/use-me";
+import { EmailMe } from "./email-me";
 
 /** What the owners decide for the whole team. */
 export function SettingsPage() {
@@ -37,6 +38,7 @@ export function SettingsPage() {
       {data ? (
         <div className="flex max-w-[800px] flex-col gap-6">
           <General settings={data} owner={owner} />
+          <EmailMe />
           {owner ? <DeleteTeam name={data.name} /> : null}
         </div>
       ) : error ? null : (

@@ -16,7 +16,7 @@ func clearEnv(t *testing.T) {
 		"APP_ENV", "LOG_LEVEL", "DATABASE_URL", "API_ADDR", "SHUTDOWN_TIMEOUT",
 		"WORKER_STALE_AFTER", "WORKER_ID", "WORKER_HEARTBEAT_INTERVAL",
 		"PUBLIC_URL", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "SIGN_IN_ALLOWED",
-		"GITHUB_PRIVATE_KEY", "GITHUB_EVERY",
+		"GITHUB_PRIVATE_KEY", "GITHUB_EVERY", "EMAIL_FROM",
 	} {
 		t.Setenv(name, "")
 		if err := os.Unsetenv(name); err != nil {
@@ -77,6 +77,7 @@ func TestSignInSettings(t *testing.T) {
 		"no HTTPS":         {map[string]string{"APP_ENV": "production", "PUBLIC_URL": "http://r.example"}, "https://"},
 		"half":             {map[string]string{"GITHUB_CLIENT_SECRET": ""}, "set both"},
 		"nobody invited":   {map[string]string{"SIGN_IN_ALLOWED": ""}, "SIGN_IN_ALLOWED"},
+		"odd sender":       {map[string]string{"EMAIL_FROM": "Us <us@r.example>"}, "EMAIL_FROM"},
 		"with a path":      {map[string]string{"PUBLIC_URL": "https://r.example/app"}, "PUBLIC_URL"},
 	}
 	for name, c := range cases {

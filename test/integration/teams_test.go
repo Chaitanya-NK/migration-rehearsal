@@ -239,7 +239,7 @@ func TestTeamRaces(t *testing.T) {
 
 	late := app.Teams{Store: store, Now: func() time.Time { return time.Now().Add(account.InvitationLength + time.Minute) }}
 	teams := app.Teams{Store: store, Now: time.Now, NewID: uuid.NewString}
-	_, url, err := teams.Invite(ctx, account.Identity{Role: account.Owner, Organization: account.Organization{ID: org}}, account.Viewer, "")
+	_, url, err := teams.Invite(ctx, account.Identity{Role: account.Owner, Organization: account.Organization{ID: org}}, account.Viewer, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

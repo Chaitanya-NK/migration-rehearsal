@@ -44,6 +44,8 @@ beforeEach(() => {
         teams: [organization],
       });
     }
+    if (path === "/me/notifications")
+      return Response.json({ available: true, dangerous: true, mine: false, failed: false });
     if (request.method === "POST")
       return Response.json(
         { url: "https://r.example/invite/SECRET", invitation: team.invitations[0] },
@@ -71,13 +73,16 @@ test("creates a link, and shows it once", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Invite somebody" }));
   const dialog = await screen.findByRole("dialog");
   fireEvent.change(within(dialog).getByLabelText("GitHub username"), { target: { value: "mei" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Create link" }));
+  fireEvent.change(await within(dialog).findByLabelText("Email address"), {
+    target: { value: "mei@example.com" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Send invitation" }));
   const link = await screen.findByLabelText<HTMLInputElement>("Invitation link");
   expect(link.value).toBe("https://r.example/invite/SECRET");
   expect(requests.find((r) => r.method === "POST")).toEqual({
     method: "POST",
     path: "/team/invitations",
-    body: { role: "member", login: "mei" },
+    body: { role: "member", login: "mei", email: "mei@example.com" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   fireEvent.click(screen.getByRole("button", { name: "Invite somebody" }));

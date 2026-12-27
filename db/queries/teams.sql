@@ -27,8 +27,8 @@ UPDATE memberships SET role = $3 WHERE org_id = $1 AND user_id = $2;
 DELETE FROM memberships WHERE org_id = $1 AND user_id = $2;
 
 -- name: CreateInvitation :exec
-INSERT INTO invitations (id, org_id, token_hash, role, login, created_by, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+INSERT INTO invitations (id, org_id, token_hash, role, login, email, created_by, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
 
 -- name: ListInvitations :many
 SELECT sqlc.embed(i), coalesce(u.name, '')::text AS invited_by
@@ -74,3 +74,6 @@ DELETE FROM rehearsals WHERE id IN (
       AND r.created_at < sqlc.arg(now)::timestamptz - make_interval(months => o.keep_months)
     ORDER BY r.id LIMIT sqlc.arg(at_most)
 );
+
+-- name: CountInvitations :one
+SELECT count(*) FROM invitations WHERE org_id = $1;

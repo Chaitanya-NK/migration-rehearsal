@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/mail"
 	"net/url"
 	"strings"
 	"time"
@@ -31,6 +32,7 @@ type API struct {
 	PublicURL          string   `env:"PUBLIC_URL" envDefault:"http://localhost:5173"`
 	GitHubClientID     string   `env:"GITHUB_CLIENT_ID"`
 	GitHubClientSecret string   `env:"GITHUB_CLIENT_SECRET,unset"`
+	EmailFrom          string   `env:"EMAIL_FROM"`      // empty if there are no emails
 	SignInAllowed      []string `env:"SIGN_IN_ALLOWED"` // GitHub logins, or "*" for everybody
 }
 
@@ -63,6 +65,8 @@ type Worker struct {
 	GitHubClientID string `env:"GITHUB_CLIENT_ID"`
 	// PublicURL is for the links in the checks of pull requests.
 	PublicURL string `env:"PUBLIC_URL" envDefault:"http://localhost:5173"`
+	// EmailFrom is the sender of our emails. Without it, the worker sends none.
+	EmailFrom string `env:"EMAIL_FROM"`
 	// GitHubEvery is how often to look for pull requests in each repository.
 	GitHubEvery time.Duration `env:"GITHUB_EVERY" envDefault:"30s"`
 	// ID must differ between workers, because a worker cleans up after an earlier
@@ -105,6 +109,7 @@ func (c API) validate() error {
 	return errors.Join(
 		c.Common.validate(),
 		c.validateSignIn(),
+		sender(c.EmailFrom),
 		c.GitHubApp.validate(c.GitHubClientID),
 		positive("SHUTDOWN_TIMEOUT", c.ShutdownTimeout),
 		positive("WORKER_STALE_AFTER", c.WorkerStaleAfter),
@@ -135,6 +140,7 @@ func (c Worker) validate() error {
 		c.Common.validate(),
 		publicURL(c.PublicURL),
 		c.GitHubApp.validate(c.GitHubClientID),
+		sender(c.EmailFrom),
 		positive("GITHUB_EVERY", c.GitHubEvery),
 		positive("WORKER_HEARTBEAT_INTERVAL", c.HeartbeatInterval),
 	)
@@ -144,6 +150,13 @@ func publicURL(address string) error {
 	u, err := url.Parse(address)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || (u.Path != "" && u.Path != "/") {
 		return errors.New("PUBLIC_URL must look like https://rehearsal.example.com")
+	}
+	return nil
+}
+
+func sender(address string) error {
+	if parsed, err := mail.ParseAddress(address); address != "" && (err != nil || parsed.Address != address) {
+		return errors.New("EMAIL_FROM must be only an address, such as rehearsal@example.com")
 	}
 	return nil
 }
