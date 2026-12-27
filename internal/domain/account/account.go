@@ -112,6 +112,7 @@ type Invitation struct {
 	Organization Organization
 	Role         Role
 	Login        string // the only GitHub login that may use it; empty for anybody
+	Email        string // where we send the link; empty if the owner sends it
 	InvitedBy    string // the name of a user; empty if the account is gone
 	CreatedAt    time.Time
 	ExpiresAt    time.Time
@@ -143,4 +144,12 @@ func (r Role) ForToken(canRun bool) Role {
 		return Member
 	}
 	return Viewer
+}
+
+// Notifications is what somebody wants to get an email about, in one team.
+type Notifications struct {
+	Email     string // their address; empty if we do not know it
+	Dangerous bool   // any rehearsal is dangerous
+	Mine      bool   // one is over that they started
+	Failed    bool   // any rehearsal has no result
 }

@@ -12,6 +12,17 @@ import (
 	"github.com/google/uuid"
 )
 
+const countInvitations = `-- name: CountInvitations :one
+SELECT count(*) FROM invitations WHERE org_id = $1
+`
+
+func (q *Queries) CountInvitations(ctx context.Context, orgID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countInvitations, orgID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countOwners = `-- name: CountOwners :one
 SELECT count(*) FROM memberships WHERE org_id = $1 AND role = 'owner'
 `
@@ -24,8 +35,8 @@ func (q *Queries) CountOwners(ctx context.Context, orgID uuid.UUID) (int64, erro
 }
 
 const createInvitation = `-- name: CreateInvitation :exec
-INSERT INTO invitations (id, org_id, token_hash, role, login, created_by, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO invitations (id, org_id, token_hash, role, login, email, created_by, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type CreateInvitationParams struct {
@@ -34,6 +45,7 @@ type CreateInvitationParams struct {
 	TokenHash []byte
 	Role      string
 	Login     string
+	Email     string
 	CreatedBy *uuid.UUID
 	CreatedAt time.Time
 	ExpiresAt time.Time
@@ -46,6 +58,7 @@ func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationPara
 		arg.TokenHash,
 		arg.Role,
 		arg.Login,
+		arg.Email,
 		arg.CreatedBy,
 		arg.CreatedAt,
 		arg.ExpiresAt,
@@ -130,7 +143,7 @@ func (q *Queries) DeleteOrganization(ctx context.Context, id uuid.UUID) (int64, 
 }
 
 const findInvitation = `-- name: FindInvitation :one
-SELECT i.id, i.org_id, i.token_hash, i.role, i.login, i.created_by, i.created_at, i.expires_at, o.name AS organization, coalesce(u.name, '')::text AS invited_by
+SELECT i.id, i.org_id, i.token_hash, i.role, i.login, i.created_by, i.created_at, i.expires_at, i.email, o.name AS organization, coalesce(u.name, '')::text AS invited_by
 FROM invitations i JOIN organizations o ON o.id = i.org_id LEFT JOIN users u ON u.id = i.created_by
 WHERE i.token_hash = $1 AND i.expires_at > $2
 `
@@ -158,6 +171,7 @@ func (q *Queries) FindInvitation(ctx context.Context, arg FindInvitationParams) 
 		&i.Invitation.CreatedBy,
 		&i.Invitation.CreatedAt,
 		&i.Invitation.ExpiresAt,
+		&i.Invitation.Email,
 		&i.Organization,
 		&i.InvitedBy,
 	)
@@ -197,7 +211,7 @@ func (q *Queries) GetTeamSettings(ctx context.Context, id uuid.UUID) (GetTeamSet
 }
 
 const listInvitations = `-- name: ListInvitations :many
-SELECT i.id, i.org_id, i.token_hash, i.role, i.login, i.created_by, i.created_at, i.expires_at, coalesce(u.name, '')::text AS invited_by
+SELECT i.id, i.org_id, i.token_hash, i.role, i.login, i.created_by, i.created_at, i.expires_at, i.email, coalesce(u.name, '')::text AS invited_by
 FROM invitations i LEFT JOIN users u ON u.id = i.created_by
 WHERE i.org_id = $1 AND i.expires_at > $2
 ORDER BY i.id DESC
@@ -231,6 +245,7 @@ func (q *Queries) ListInvitations(ctx context.Context, arg ListInvitationsParams
 			&i.Invitation.CreatedBy,
 			&i.Invitation.CreatedAt,
 			&i.Invitation.ExpiresAt,
+			&i.Invitation.Email,
 			&i.InvitedBy,
 		); err != nil {
 			return nil, err

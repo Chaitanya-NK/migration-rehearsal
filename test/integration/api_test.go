@@ -70,7 +70,7 @@ func newAPIWith(t *testing.T, host app.CodeHost) (*apiclient.ClientWithResponses
 			},
 		},
 		Projects:     projectService,
-		Teams:        app.Teams{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID, Site: "https://r.example/", Audit: audit},
+		Teams:        app.Teams{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID, Site: "https://r.example/", Audit: audit, Mail: true},
 		Audit:        audit,
 		Repositories: app.Repositories{Host: host, Store: postgres.NewPullRequests(pool), Projects: projectService},
 	}))

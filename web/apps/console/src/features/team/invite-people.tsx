@@ -17,6 +17,7 @@ import {
 } from "@rehearsal/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { useNotifications } from "@/lib/use-notifications";
 import { roles } from "./roles";
 
 const hints: Record<Role, string> = {
@@ -46,9 +47,11 @@ export function InvitePeople() {
 function Form({ onClose }: { onClose: () => void }) {
   const [role, setRole] = useState<Role>("member");
   const [login, setLogin] = useState("");
+  const [email, setEmail] = useState("");
+  const canEmail = useNotifications().data?.available ?? false;
   const queryClient = useQueryClient();
   const invite = useMutation({
-    mutationFn: () => api.invite({ role, login }),
+    mutationFn: () => api.invite({ role, login, ...(email.trim() ? { email } : undefined) }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["team"] }),
   });
 
@@ -57,8 +60,11 @@ function Form({ onClose }: { onClose: () => void }) {
     return (
       <>
         <DialogHeader>
-          <DialogTitle>Send them this link</DialogTitle>
+          <DialogTitle>
+            {invitation.email ? `We are writing to ${invitation.email}` : "Send them this link"}
+          </DialogTitle>
           <DialogDescription>
+            {invitation.email ? "You can also send them the link yourself. " : ""}
             It works for one person, for 7 days.{" "}
             {invitation.login
               ? `Only the GitHub account ${invitation.login} can use it.`
@@ -94,9 +100,7 @@ function Form({ onClose }: { onClose: () => void }) {
     >
       <DialogHeader>
         <DialogTitle>Invite somebody</DialogTitle>
-        <DialogDescription>
-          You get a link to send to them. They sign in with GitHub.
-        </DialogDescription>
+        <DialogDescription>They get a link, and sign in with GitHub.</DialogDescription>
       </DialogHeader>
       <Field label="Role" hint={hints[role]}>
         <Select
@@ -106,6 +110,22 @@ function Form({ onClose }: { onClose: () => void }) {
           onValueChange={(next) => setRole(next as Role)}
         />
       </Field>
+      {canEmail ? (
+        <Field
+          label="Email address"
+          htmlFor="invite-email"
+          hint="We send the link there. Leave it empty to send it yourself."
+        >
+          <Input
+            id="invite-email"
+            type="email"
+            value={email}
+            autoComplete="off"
+            placeholder="asha@example.com"
+            onChange={(event) => setEmail(event.target.value)}
+          />
+        </Field>
+      ) : null}
       <Field
         label="GitHub username"
         htmlFor="login"
@@ -130,7 +150,7 @@ function Form({ onClose }: { onClose: () => void }) {
           Cancel
         </Button>
         <Button type="submit" disabled={invite.isPending}>
-          {invite.isPending ? "Creating…" : "Create link"}
+          {invite.isPending ? "Creating…" : email.trim() ? "Send invitation" : "Create link"}
         </Button>
       </DialogFooter>
     </form>

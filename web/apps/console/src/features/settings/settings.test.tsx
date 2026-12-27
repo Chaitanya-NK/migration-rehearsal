@@ -3,11 +3,20 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SettingsPage } from ".";
 
+const notifications = {
+  available: true,
+  email: "asha@example.com",
+  dangerous: true,
+  mine: false,
+  failed: false,
+};
+let broken: boolean;
 let role: string;
 let requests: { method: string; path: string; body?: unknown }[];
 
 beforeEach(() => {
   role = "owner";
+  broken = false;
   requests = [];
   let settings = { name: "Northwind", keepMonths: 12 };
   vi.stubGlobal("fetch", async (request: Request) => {
@@ -15,6 +24,11 @@ beforeEach(() => {
     const text = await request.text();
     const body = text ? (JSON.parse(text) as Partial<typeof settings>) : undefined;
     requests.push({ method: request.method, path, body });
+    if (path === "/me/notifications") {
+      if (request.method === "GET") return Response.json(notifications);
+      if (broken) return Response.json({ code: "x", detail: "Not now." }, { status: 503 });
+      return Response.json({ ...notifications, ...body });
+    }
     if (path === "/me") return Response.json({ role });
     if (request.method === "DELETE")
       return Response.json({ code: "wrong_name", detail: "Not this one." }, { status: 400 });
@@ -68,4 +82,23 @@ test("shows others the settings, without a way to change them", async () => {
   open();
   expect(await screen.findByText("Only an owner can change these.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Save|Delete/ })).toBeNull();
+});
+
+test("saves each switch at once, and goes back if that fails", async () => {
+  open();
+  const mine = await screen.findByRole("switch", { name: /I started/ });
+  expect(screen.getByText(/asha@example.com/)).toBeTruthy();
+  fireEvent.click(mine);
+  await waitFor(() =>
+    expect(requests.find((r) => r.method === "PATCH")).toEqual({
+      method: "PATCH",
+      path: "/me/notifications",
+      body: { mine: true },
+    }),
+  );
+  await waitFor(() => expect(mine.getAttribute("aria-checked")).toBe("true"));
+  broken = true;
+  fireEvent.click(mine);
+  expect(await screen.findByText("Not now.")).toBeTruthy();
+  expect(mine.getAttribute("aria-checked")).toBe("true");
 });

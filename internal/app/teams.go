@@ -4,19 +4,23 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"net/mail"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/account"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/audit"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/message"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/apperr"
 )
 
 // What a TeamStore returns when a change is not possible.
 var (
-	ErrNoMember  = apperr.New(apperr.KindNotFound, "member_not_found", "This person is not in the team.")
-	ErrLastOwner = apperr.New(apperr.KindConflict, "last_owner", "A team needs an owner. Make somebody else an owner first.")
+	ErrNoMember = apperr.New(apperr.KindNotFound, "member_not_found", "This person is not in the team.")
+	// ErrManyInvitations keeps a team from sending emails to strangers without end.
+	ErrManyInvitations = apperr.New(apperr.KindConflict, "many_invitations", "There are 50 open invitations already. Revoke some first.")
+	ErrLastOwner       = apperr.New(apperr.KindConflict, "last_owner", "A team needs an owner. Make somebody else an owner first.")
 )
 
 // TeamStore keeps the people of an organization, and the invitations.
@@ -27,7 +31,11 @@ type TeamStore interface {
 	// SetRole returns ErrNoMember or ErrLastOwner if it is not possible. So does Remove.
 	SetRole(ctx context.Context, orgID, userID string, role account.Role) error
 	Remove(ctx context.Context, orgID, userID string) error
-	Invite(ctx context.Context, in account.Invitation, createdBy string, tokenHash []byte) error
+	// Invite also saves the email, if there is one. It returns ErrManyInvitations when
+	// too many links are open.
+	Invite(ctx context.Context, in account.Invitation, createdBy string, tokenHash []byte, email *message.Email) error
+	Notifications(ctx context.Context, orgID, userID string) (account.Notifications, error)
+	SetNotifications(ctx context.Context, orgID, userID string, n account.Notifications) error
 	// Revoke reports whether there was such an invitation.
 	Revoke(ctx context.Context, orgID, id string) (bool, error)
 	// FindInvitation is the same as in AccountStore.
@@ -53,6 +61,8 @@ type Teams struct {
 	NewID func() string
 	Site  string // the address of the console
 	Audit Audit
+	// Mail says whether this server can send emails.
+	Mail bool
 }
 
 // People is everybody in a team, and everybody who may still join.
@@ -119,7 +129,7 @@ var gitHubLogin = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,98}$`)
 
 // Invite creates a link for one person. We store only a hash of its secret, so
 // nobody can see the link again.
-func (t Teams) Invite(ctx context.Context, who account.Identity, role account.Role, login string) (account.Invitation, string, error) {
+func (t Teams) Invite(ctx context.Context, who account.Identity, role account.Role, login, address string) (account.Invitation, string, error) {
 	if !who.Owns() {
 		return account.Invitation{}, "", errNotOwner()
 	}
@@ -130,24 +140,58 @@ func (t Teams) Invite(ctx context.Context, who account.Identity, role account.Ro
 	if login != "" && !gitHubLogin.MatchString(login) {
 		return account.Invitation{}, "", apperr.New(apperr.KindInvalid, "invalid_login", "Write the GitHub username only, such as asha-rao.")
 	}
+	address, err := t.address(address)
+	if err != nil {
+		return account.Invitation{}, "", err
+	}
 	token, now := rand.Text(), t.Now().UTC()
+	url := strings.TrimSuffix(t.Site, "/") + InvitationPath + token
 	in := account.Invitation{
-		ID: t.NewID(), Organization: who.Organization, Role: role, Login: login, InvitedBy: who.User.DisplayName(),
+		ID: t.NewID(), Organization: who.Organization, Role: role, Login: login, Email: address, InvitedBy: who.User.DisplayName(),
 		CreatedAt: now, ExpiresAt: now.Add(account.InvitationLength),
 	}
-	if err := t.Store.Invite(ctx, in, who.User.ID, hash(token)); err != nil {
+	var email *message.Email
+	if address != "" {
+		written, err := message.Invitation(in, url)
+		if err != nil {
+			return account.Invitation{}, "", err
+		}
+		email = &written
+	}
+	if err := t.Store.Invite(ctx, in, who.User.ID, hash(token), email); err != nil {
 		return account.Invitation{}, "", err
 	}
 	t.Audit.Record(ctx, who, audit.Invited, forWhom(in))
-	return in, strings.TrimSuffix(t.Site, "/") + InvitationPath + token, nil
+	return in, url, nil
+}
+
+// address accepts an email address, or nothing.
+func (t Teams) address(text string) (string, error) {
+	if text = strings.TrimSpace(text); text == "" {
+		return "", nil
+	}
+	if !t.Mail {
+		return "", apperr.New(apperr.KindConflict, "no_email", "This server cannot send emails. Copy the link and send it yourself.")
+	}
+	parsed, err := mail.ParseAddress(text)
+	if err != nil || parsed.Address != text || len(text) > 254 { // a name in front could hide who gets the link
+		return "", apperr.New(apperr.KindInvalid, "invalid_email", "Write one email address, such as asha@example.com.")
+	}
+	return text, nil
 }
 
 func forWhom(in account.Invitation) string {
+	if in.Login == "" && in.Email != "" {
+		return in.Email + ", as " + string(in.Role)
+	}
 	if in.Login == "" {
 		return "anybody with the link, as " + string(in.Role)
 	}
 	return in.Login + ", as " + string(in.Role)
 }
+
+// MaxInvitations is how many links of a team can be open at once.
+const MaxInvitations = 50
 
 // InvitationPath is where the console shows an invitation. Its secret follows.
 const InvitationPath = "/invite/"

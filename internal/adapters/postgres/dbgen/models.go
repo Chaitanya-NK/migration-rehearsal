@@ -36,6 +36,18 @@ type AuditEvent struct {
 	CreatedAt time.Time
 }
 
+// What a worker still has to send. It deletes them afterwards, because an invitation holds a secret.
+type Email struct {
+	ID        uuid.UUID
+	Recipient string
+	Subject   string
+	BodyText  string
+	BodyHtml  string
+	Attempts  int32
+	SendAt    time.Time
+	CreatedAt time.Time
+}
+
 // Links that nobody has used yet. Using one deletes it.
 type Invitation struct {
 	ID        uuid.UUID
@@ -47,6 +59,8 @@ type Invitation struct {
 	CreatedBy *uuid.UUID
 	CreatedAt time.Time
 	ExpiresAt time.Time
+	// Where we sent the link. Empty if the owner sent it.
+	Email string
 }
 
 type Membership struct {
@@ -58,6 +72,12 @@ type Membership struct {
 	Invited bool
 	// When they last worked here, give or take a few minutes.
 	ActiveAt *time.Time
+	// Send them an email when any rehearsal of the team is dangerous.
+	TellDangerous bool
+	// Send them an email when a rehearsal is over that they started.
+	TellMine bool
+	// Send them an email when any rehearsal of the team has no result.
+	TellFailed bool
 }
 
 type Organization struct {
@@ -188,6 +208,11 @@ type RehearsalJob struct {
 	LeasedBy    string
 	// A worker may take the job from this moment. The worker that has it keeps moving this forward.
 	FreeAt time.Time
+}
+
+// Rehearsals that have just ended, and that nobody has heard about yet.
+type RehearsalNews struct {
+	RehearsalID uuid.UUID
 }
 
 type RehearsalReport struct {

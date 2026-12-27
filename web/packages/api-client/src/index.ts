@@ -17,6 +17,8 @@ export type AuditPage = components["schemas"]["AuditPage"];
 export type CreatedToken = components["schemas"]["CreatedToken"];
 export type NewToken = components["schemas"]["NewToken"];
 export type TeamSettings = components["schemas"]["TeamSettings"];
+export type Notifications = components["schemas"]["Notifications"];
+export type NotificationsChange = components["schemas"]["NotificationsChange"];
 export type Hint = components["schemas"]["Hint"];
 export type Me = components["schemas"]["Me"];
 export type NewProject = components["schemas"]["NewProject"];
@@ -116,6 +118,10 @@ export function createApiClient(options: ClientOptions = {}) {
     switchTeam: async (id: string) =>
       check(await http.PUT("/api/v1/me/organization", { body: { id } })),
     team: async (signal?: AbortSignal) => unwrap<Team>(await http.GET("/api/v1/team", { signal })),
+    notifications: async (signal?: AbortSignal) =>
+      unwrap<Notifications>(await http.GET("/api/v1/me/notifications", { signal })),
+    changeNotifications: async (body: NotificationsChange) =>
+      unwrap<Notifications>(await http.PATCH("/api/v1/me/notifications", { body })),
     teamSettings: async (signal?: AbortSignal) =>
       unwrap<TeamSettings>(await http.GET("/api/v1/team/settings", { signal })),
     changeTeamSettings: async (body: Partial<TeamSettings>) =>

@@ -113,6 +113,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read what you get an email about in this team */
+        get: operations["getNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Choose what you get an email about
+         * @description Whatever is left out stays as it is.
+         */
+        patch: operations["changeNotifications"];
+        trace?: never;
+    };
     "/api/v1/team": {
         parameters: {
             query?: never;
@@ -597,6 +618,23 @@ export interface components {
             /** @description The links that nobody has used yet. Empty unless you are an owner. */
             invitations: components["schemas"]["Invitation"][];
         };
+        Notifications: {
+            /** @description False if this server cannot send emails */
+            available: boolean;
+            /** @description Your address at GitHub. Missing if we may not see it. */
+            email?: string;
+            /** @description Any rehearsal of the team is dangerous */
+            dangerous: boolean;
+            /** @description A rehearsal is over that you started, whatever the verdict is */
+            mine: boolean;
+            /** @description Any rehearsal of the team has no result */
+            failed: boolean;
+        };
+        NotificationsChange: {
+            dangerous?: boolean;
+            mine?: boolean;
+            failed?: boolean;
+        };
         TeamSettings: {
             /** @description Up to 60 characters */
             name: string;
@@ -676,12 +714,16 @@ export interface components {
             role: components["schemas"]["Role"];
             /** @description The only GitHub username that may use it. Without one */
             login?: string;
+            /** @description Where we send the link, if this server can send emails */
+            email?: string;
         };
         Invitation: {
             /** Format: uuid */
             id: string;
             role: components["schemas"]["Role"];
             login?: string;
+            /** @description Where we sent the link */
+            email?: string;
             /** @description The name of a person */
             invitedBy?: string;
             /** Format: date-time */
@@ -1295,6 +1337,52 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Your choice */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notifications"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationsChange"];
+            };
+        };
+        responses: {
+            /** @description Your new choice */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notifications"];
+                };
             };
             default: components["responses"]["Problem"];
         };

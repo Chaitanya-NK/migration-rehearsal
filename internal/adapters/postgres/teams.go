@@ -12,6 +12,7 @@ import (
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/postgres/dbgen"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/account"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/message"
 )
 
 var _ app.TeamStore = Accounts{}
@@ -100,7 +101,7 @@ func (a Accounts) changeMember(ctx context.Context, orgID, userID string, staysO
 }
 
 // Invite saves an invitation, and forgets those that are too old.
-func (a Accounts) Invite(ctx context.Context, in account.Invitation, createdBy string, tokenHash []byte) error {
+func (a Accounts) Invite(ctx context.Context, in account.Invitation, createdBy string, tokenHash []byte, email *message.Email) error {
 	id, org, err := parseIDs(in.Organization.ID, in.ID)
 	if err != nil {
 		return err
@@ -109,16 +110,33 @@ func (a Accounts) Invite(ctx context.Context, in account.Invitation, createdBy s
 	if err != nil {
 		return err
 	}
-	if err := a.q.DeleteOldInvitations(ctx, in.CreatedAt); err != nil {
-		return fmt.Errorf("delete old invitations: %w", err)
-	}
-	err = a.q.CreateInvitation(ctx, dbgen.CreateInvitationParams{
-		ID: id, OrgID: org, TokenHash: tokenHash, Role: string(in.Role), Login: in.Login, CreatedBy: by, CreatedAt: in.CreatedAt, ExpiresAt: in.ExpiresAt,
+	return pgx.BeginFunc(ctx, a.db, func(tx pgx.Tx) error { //nolint:wrapcheck // the errors inside say what happened
+		q := a.q.WithTx(tx)
+		if err := q.DeleteOldInvitations(ctx, in.CreatedAt); err != nil {
+			return fmt.Errorf("delete old invitations: %w", err)
+		}
+		if _, err := q.LockOrganization(ctx, org); err != nil {
+			return fmt.Errorf("lock the organization: %w", err)
+		}
+		n, err := q.CountInvitations(ctx, org)
+		if err != nil {
+			return fmt.Errorf("count the invitations: %w", err)
+		}
+		if n >= app.MaxInvitations {
+			return app.ErrManyInvitations
+		}
+		err = q.CreateInvitation(ctx, dbgen.CreateInvitationParams{
+			ID: id, OrgID: org, TokenHash: tokenHash, Role: string(in.Role), Login: in.Login, Email: in.Email,
+			CreatedBy: by, CreatedAt: in.CreatedAt, ExpiresAt: in.ExpiresAt,
+		})
+		if err != nil {
+			return fmt.Errorf("save the invitation: %w", err)
+		}
+		if email == nil {
+			return nil
+		}
+		return addEmail(ctx, q, *email, in.CreatedAt)
 	})
-	if err != nil {
-		return fmt.Errorf("save the invitation: %w", err)
-	}
-	return nil
 }
 
 // Revoke deletes an invitation.
@@ -229,7 +247,7 @@ func (a Accounts) Switch(ctx context.Context, sessionHash []byte, orgID string) 
 func toInvitation(row dbgen.Invitation, organization, invitedBy string) account.Invitation {
 	return account.Invitation{
 		ID: row.ID.String(), Organization: account.Organization{ID: row.OrgID.String(), Name: organization}, Role: account.Role(row.Role),
-		Login: row.Login, InvitedBy: invitedBy, CreatedAt: row.CreatedAt.UTC(), ExpiresAt: row.ExpiresAt.UTC(),
+		Login: row.Login, Email: row.Email, InvitedBy: invitedBy, CreatedAt: row.CreatedAt.UTC(), ExpiresAt: row.ExpiresAt.UTC(),
 	}
 }
 

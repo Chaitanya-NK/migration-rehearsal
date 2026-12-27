@@ -135,6 +135,8 @@ WITH done AS (
     DELETE FROM rehearsal_jobs j
     WHERE j.rehearsal_id = $1 AND j.leased_by = $2 AND j.attempts = $3
     RETURNING j.rehearsal_id
+), news AS (
+    INSERT INTO rehearsal_news (rehearsal_id) SELECT done.rehearsal_id FROM done JOIN rehearsals o ON o.id = done.rehearsal_id WHERE o.safer_of IS NULL
 )
 UPDATE rehearsals r SET status = 'failed', finished_at = now(), problem = $4 FROM done WHERE r.id = done.rehearsal_id
 `
@@ -166,6 +168,8 @@ WITH done AS (
     RETURNING j.rehearsal_id
 ), saved AS (
     INSERT INTO rehearsal_reports (rehearsal_id, report) SELECT done.rehearsal_id, $4 FROM done
+), news AS ( -- the original has the news about its safer version
+    INSERT INTO rehearsal_news (rehearsal_id) SELECT done.rehearsal_id FROM done JOIN rehearsals o ON o.id = done.rehearsal_id WHERE o.safer_of IS NULL
 )
 UPDATE rehearsals r SET status = 'finished', finished_at = now(), verdict = $5, longest_wait_ms = $6
 FROM done WHERE r.id = done.rehearsal_id

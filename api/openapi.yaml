@@ -88,6 +88,37 @@ paths:
           description: Done
         default:
           $ref: "#/components/responses/Problem"
+  /api/v1/me/notifications:
+    get:
+      operationId: getNotifications
+      summary: Read what you get an email about in this team
+      tags: [accounts]
+      responses:
+        "200":
+          description: Your choice
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Notifications" }
+        default:
+          $ref: "#/components/responses/Problem"
+    patch:
+      operationId: changeNotifications
+      summary: Choose what you get an email about
+      description: Whatever is left out stays as it is.
+      tags: [accounts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotificationsChange" }
+      responses:
+        "200":
+          description: Your new choice
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Notifications" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/v1/team:
     get:
       operationId: getTeam
@@ -740,6 +771,21 @@ components:
           type: array
           description: The links that nobody has used yet. Empty unless you are an owner.
           items: { $ref: "#/components/schemas/Invitation" }
+    Notifications:
+      type: object
+      required: [available, dangerous, mine, failed]
+      properties:
+        available: { type: boolean, description: False if this server cannot send emails }
+        email: { type: string, description: Your address at GitHub. Missing if we may not see it. }
+        dangerous: { type: boolean, description: Any rehearsal of the team is dangerous }
+        mine: { type: boolean, description: "A rehearsal is over that you started, whatever the verdict is" }
+        failed: { type: boolean, description: Any rehearsal of the team has no result }
+    NotificationsChange:
+      type: object
+      properties:
+        dangerous: { type: boolean }
+        mine: { type: boolean }
+        failed: { type: boolean }
     TeamSettings:
       type: object
       required: [name, keepMonths]
@@ -812,6 +858,7 @@ components:
       properties:
         role: { $ref: "#/components/schemas/Role" }
         login: { type: string, description: The only GitHub username that may use it. Without one, anybody with the link can. }
+        email: { type: string, description: "Where we send the link, if this server can send emails" }
     Invitation:
       type: object
       required: [id, role, createdAt, expiresAt]
@@ -819,6 +866,7 @@ components:
         id: { type: string, format: uuid }
         role: { $ref: "#/components/schemas/Role" }
         login: { type: string }
+        email: { type: string, description: Where we sent the link }
         invitedBy: { type: string, description: The name of a person }
         createdAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time }

@@ -196,21 +196,21 @@ function Invitations({ invitations }: { invitations: Invitation[] }) {
         </Alert>
       ) : null}
       <ul className="-my-1 flex flex-col divide-y divide-border">
-        {invitations.map(({ id, login, role, invitedBy, createdAt, expiresAt }) => (
+        {invitations.map(({ id, login, email, role, invitedBy, createdAt, expiresAt }) => (
           <li key={id} className="flex items-center gap-3 py-3">
             <div className="min-w-0 flex-1">
               <div className="font-medium [overflow-wrap:anywhere]">
-                {login ?? "Anybody with the link"}
+                {email ?? login ?? "Anybody with the link"}
               </div>
               <div className="text-xs text-subtle">
-                {roleName(role)}, created {ago(createdAt)}
+                {roleName(role)}, {email && login ? `only ${login}, ` : ""}created {ago(createdAt)}
                 {invitedBy ? ` by ${invitedBy}` : ""}, works until {exactTime(expiresAt)}
               </div>
             </div>
             <Button
               variant="outline"
               size="sm"
-              aria-label={`Revoke the invitation for ${login ?? "anybody"}`}
+              aria-label={`Revoke the invitation for ${email ?? login ?? "anybody"}`}
               disabled={revoke.isPending}
               onClick={() => revoke.mutate(id)}
             >

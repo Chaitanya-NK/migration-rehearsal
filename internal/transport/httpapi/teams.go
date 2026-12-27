@@ -61,9 +61,10 @@ func (s server) RemoveMember(ctx context.Context, req oas.RemoveMemberRequestObj
 
 // Invite implements POST /api/v1/team/invitations.
 func (s server) Invite(ctx context.Context, req oas.InviteRequestObject) (oas.InviteResponseObject, error) {
-	login := ""
+	login, email := "", ""
 	set(&login, req.Body.Login)
-	invitation, url, err := s.deps.Teams.Invite(ctx, who(ctx), account.Role(req.Body.Role), login)
+	set(&email, req.Body.Email)
+	invitation, url, err := s.deps.Teams.Invite(ctx, who(ctx), account.Role(req.Body.Role), login, email)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +106,7 @@ func toUser(u account.User) oas.User {
 
 func toInvitation(i account.Invitation) oas.Invitation {
 	return oas.Invitation{
-		Id: uuid.MustParse(i.ID), Role: oas.Role(i.Role), Login: optional(i.Login), InvitedBy: optional(i.InvitedBy),
+		Id: uuid.MustParse(i.ID), Role: oas.Role(i.Role), Login: optional(i.Login), Email: optional(i.Email), InvitedBy: optional(i.InvitedBy),
 		CreatedAt: i.CreatedAt, ExpiresAt: i.ExpiresAt,
 	}
 }
@@ -140,4 +141,30 @@ func (s server) DeleteTeam(ctx context.Context, req oas.DeleteTeamRequestObject)
 	// Its audit log is gone too, so our own log has to remember this.
 	s.deps.Log.WarnContext(ctx, "team deleted", "org_id", me.Organization.ID, "user_id", me.User.ID)
 	return oas.DeleteTeam204Response{}, nil
+}
+
+// GetNotifications implements GET /api/v1/me/notifications.
+func (s server) GetNotifications(ctx context.Context, _ oas.GetNotificationsRequestObject) (oas.GetNotificationsResponseObject, error) {
+	n, err := s.deps.Teams.Notifications(ctx, who(ctx))
+	if err != nil {
+		return nil, err
+	}
+	return oas.GetNotifications200JSONResponse(s.toNotifications(n)), nil
+}
+
+// ChangeNotifications implements PATCH /api/v1/me/notifications.
+func (s server) ChangeNotifications(ctx context.Context, req oas.ChangeNotificationsRequestObject) (oas.ChangeNotificationsResponseObject, error) {
+	n, err := s.deps.Teams.SetNotifications(ctx, who(ctx), func(n *account.Notifications) {
+		set(&n.Dangerous, req.Body.Dangerous)
+		set(&n.Mine, req.Body.Mine)
+		set(&n.Failed, req.Body.Failed)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return oas.ChangeNotifications200JSONResponse(s.toNotifications(n)), nil
+}
+
+func (s server) toNotifications(n account.Notifications) oas.Notifications {
+	return oas.Notifications{Available: s.deps.Teams.Mail, Email: optional(n.Email), Dangerous: n.Dangerous, Mine: n.Mine, Failed: n.Failed}
 }
