@@ -28,6 +28,7 @@ type Deps struct {
 	Database   app.Pinger
 	System     app.SystemStatus
 	Rehearsals app.Rehearsals
+	Projects   app.Projects
 	Auth       Auth
 	// Closing is closed when the server stops, which ends the live streams.
 	Closing <-chan struct{}

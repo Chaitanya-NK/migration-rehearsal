@@ -7,10 +7,16 @@ export type ComponentState = components["schemas"]["ComponentState"];
 export type Growth = components["schemas"]["Growth"];
 export type Hint = components["schemas"]["Hint"];
 export type Me = components["schemas"]["Me"];
+export type NewProject = components["schemas"]["NewProject"];
 export type NewRehearsal = components["schemas"]["NewRehearsal"];
+export type Project = components["schemas"]["Project"];
+export type ProjectChange = components["schemas"]["ProjectChange"];
+export type ProjectSchema = components["schemas"]["ProjectSchema"];
+export type ProjectSummary = components["schemas"]["ProjectSummary"];
 export type Rehearsal = components["schemas"]["Rehearsal"];
 export type RehearsalEvent = components["schemas"]["RehearsalEvent"];
 export type RehearsalPage = components["schemas"]["RehearsalPage"];
+export type RehearsalSettings = components["schemas"]["RehearsalSettings"];
 export type RehearsalStage = components["schemas"]["RehearsalStage"];
 export type RehearsalStats = components["schemas"]["RehearsalStats"];
 export type RehearsalStatus = components["schemas"]["RehearsalStatus"];
@@ -96,6 +102,27 @@ export function createApiClient(options: ClientOptions = {}) {
       unwrap<{ hints: Hint[] }>(
         await http.POST("/api/v1/hints", { body: { migrationSql, oneTransaction }, signal }),
       ).hints,
+    listProjects: async (signal?: AbortSignal) =>
+      unwrap<{ items: ProjectSummary[] }>(await http.GET("/api/v1/projects", { signal })).items,
+    project: async (id: string, signal?: AbortSignal) =>
+      unwrap<Project>(
+        await http.GET("/api/v1/projects/{id}", { params: { path: { id } }, signal }),
+      ),
+    createProject: async (body: NewProject) =>
+      unwrap<Project>(await http.POST("/api/v1/projects", { body })),
+    updateProject: async (id: string, body: ProjectChange) =>
+      unwrap<Project>(
+        await http.PATCH("/api/v1/projects/{id}", { params: { path: { id } }, body }),
+      ),
+    uploadSchema: async (id: string, sql: string) =>
+      unwrap<Project>(
+        await http.POST("/api/v1/projects/{id}/schemas", {
+          params: { path: { id } },
+          body: { sql },
+        }),
+      ),
+    deleteProject: async (id: string) =>
+      check(await http.DELETE("/api/v1/projects/{id}", { params: { path: { id } } })),
     listRehearsals: async (query: RehearsalQuery, signal?: AbortSignal) =>
       unwrap<RehearsalPage>(await http.GET("/api/v1/rehearsals", { params: { query }, signal })),
     rehearsalStats: async (signal?: AbortSignal) =>

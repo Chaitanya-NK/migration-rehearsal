@@ -51,6 +51,8 @@ type Rehearsal struct {
 	ID        string
 	OrgID     string // the organization that owns it
 	CreatedBy string // the ID of a user; empty in old ones
+	ProjectID string // empty if it belongs to no project
+	Project   string // the name of the project; only when reading
 	Status    Status
 	Verdict   Verdict // empty until there is a report
 	Problem   string  // why there is no report, if it failed
@@ -74,7 +76,10 @@ func (r Rehearsal) SaferVersion(report Report, id string, now time.Time) *Rehear
 	spec.MigrationSQL = report.Safer.SQL
 	spec.Settings.OneTransaction = false // it would bring the long locks back
 	spec.Settings.Safer = false
-	return &Rehearsal{Spec: spec, ID: id, OrgID: r.OrgID, CreatedBy: r.CreatedBy, Status: Queued, SaferOf: r.ID, CreatedAt: now.UTC()}
+	return &Rehearsal{
+		Spec: spec, ID: id, OrgID: r.OrgID, CreatedBy: r.CreatedBy, ProjectID: r.ProjectID, Project: r.Project,
+		Status: Queued, SaferOf: r.ID, CreatedAt: now.UTC(),
+	}
 }
 
 // Hint is a remark about a migration that somebody is still writing.
@@ -85,6 +90,7 @@ type Hint struct {
 
 // Filter chooses rehearsals from a list. An empty field allows everything.
 type Filter struct {
+	Project string // the ID of a project
 	Search  string // part of the name
 	Verdict Verdict
 	Before  string // the ID of a rehearsal; only older ones match
@@ -113,24 +119,38 @@ func TooLong(migration string) bool { return len(migration) > maxMigration }
 
 // Validate reports every problem at once, in words that suit the user.
 func (s Spec) Validate() error {
-	var errs []error
-	check := func(ok bool, format string, args ...any) {
-		if !ok {
-			errs = append(errs, fmt.Errorf(format, args...))
-		}
-	}
-	check(strings.TrimSpace(s.Name) != "", "Give the rehearsal a name.")
-	check(utf8.RuneCountInString(s.Name) <= maxName, "The name can have at most %d characters.", maxName)
-	check(strings.TrimSpace(s.SchemaSQL) != "", "The schema is empty.")
-	check(len(s.SchemaSQL) <= maxSchema, "The schema can have at most %d MB.", maxSchema>>20)
-	check(strings.TrimSpace(s.MigrationSQL) != "", "The migration is empty.")
-	check(!TooLong(s.MigrationSQL), "The migration can have at most %d MB.", maxMigration>>20)
+	var errs problems
+	errs.check(strings.TrimSpace(s.Name) != "", "Give the rehearsal a name.")
+	errs.check(utf8.RuneCountInString(s.Name) <= maxName, "The name can have at most %d characters.", maxName)
+	errs.check(strings.TrimSpace(s.MigrationSQL) != "", "The migration is empty.")
+	errs.check(!TooLong(s.MigrationSQL), "The migration can have at most %d MB.", maxMigration>>20)
 	// PostgreSQL cannot store this character.
-	check(!strings.Contains(s.Name+s.SchemaSQL+s.MigrationSQL, "\x00"), "The text contains a zero byte.")
+	errs.check(!strings.Contains(s.Name+s.MigrationSQL, "\x00"), "The text contains a zero byte.")
+	return errors.Join(errors.Join(errs...), ValidateSchema(s.SchemaSQL), s.Settings.Validate())
+}
 
-	set := s.Settings
-	check(set.PostgresVersion >= 14 && set.PostgresVersion <= 17, "Choose PostgreSQL 14, 15, 16 or 17.")
-	check(set.Rows >= 1 && set.Rows <= maxRows, "Choose between 1 and %d rows.", maxRows)
-	check(set.TrafficRate >= 1 && set.TrafficRate <= maxTraffic, "Choose between 1 and %d requests per second.", maxTraffic)
+// ValidateSchema checks the size of a schema, but not its SQL.
+func ValidateSchema(sql string) error {
+	var errs problems
+	errs.check(strings.TrimSpace(sql) != "", "The schema is empty.")
+	errs.check(len(sql) <= maxSchema, "The schema can have at most %d MB.", maxSchema>>20)
+	errs.check(!strings.Contains(sql, "\x00"), "The schema contains a zero byte.")
 	return errors.Join(errs...)
+}
+
+// Validate reports every problem at once.
+func (s Settings) Validate() error {
+	var errs problems
+	errs.check(s.PostgresVersion >= 14 && s.PostgresVersion <= 17, "Choose PostgreSQL 14, 15, 16 or 17.")
+	errs.check(s.Rows >= 1 && s.Rows <= maxRows, "Choose between 1 and %d rows.", maxRows)
+	errs.check(s.TrafficRate >= 1 && s.TrafficRate <= maxTraffic, "Choose between 1 and %d requests per second.", maxTraffic)
+	return errors.Join(errs...)
+}
+
+type problems []error
+
+func (p *problems) check(ok bool, format string, args ...any) {
+	if !ok {
+		*p = append(*p, fmt.Errorf(format, args...))
+	}
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/seed"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/transport/apiclient"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/transport/httpapi"
 )
@@ -44,17 +45,19 @@ func newAPI(t *testing.T) (*apiclient.ClientWithResponses, site, *pgxpool.Pool) 
 	t.Helper()
 	pool, _ := newDatabase(t)
 	newID := func() string { return uuid.Must(uuid.NewV7()).String() }
+	projects := postgres.NewProjects(pool)
 	srv := httptest.NewUnstartedServer(httpapi.New(httpapi.Deps{
 		Log: slog.New(slog.DiscardHandler), Database: pool,
 		Auth: httpapi.Auth{Local: true, Accounts: app.Accounts{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID}},
 		Rehearsals: app.Rehearsals{
-			Store: postgres.NewRehearsals(pool), Now: time.Now,
+			Store: postgres.NewRehearsals(pool), Projects: projects, Now: time.Now,
 			NewID:    newID,
 			CheckSQL: func(sql string) error { _, err := runner.Split(sql); return err },
 			FindHints: func(sql string, one bool) []rehearsal.Hint {
 				return []rehearsal.Hint{{Note: rehearsal.Note{Line: 1, Text: fmt.Sprint(sql, one)}}}
 			},
 		},
+		Projects: app.Projects{Store: projects, Now: time.Now, NewID: newID, CountTables: seed.CountTables},
 	}))
 	srv.Config.ReadTimeout = 3 * time.Second // a live stream must survive this
 	srv.Start()
@@ -75,7 +78,7 @@ func TestCreateAndReadRehearsals(t *testing.T) {
 	ctx := t.Context()
 	rows := int64(5000)
 	body := apiclient.NewRehearsal{
-		Name: "Add an index", SchemaSql: "CREATE TABLE a (n int); -- é", MigrationSql: "CREATE INDEX ON a (n)",
+		Name: "Add an index", SchemaSql: ptr("CREATE TABLE a (n int); -- é"), MigrationSql: "CREATE INDEX ON a (n)",
 		Settings: &apiclient.RehearsalSettings{Rows: &rows},
 	}
 	var ids []uuid.UUID
@@ -95,7 +98,7 @@ func TestCreateAndReadRehearsals(t *testing.T) {
 		t.Fatalf("get answered %s, %v", res.Status(), err)
 	}
 	got := res.JSON200
-	if got.Name != body.Name || got.SchemaSql != body.SchemaSql || got.MigrationSql != body.MigrationSql || got.Status != "queued" {
+	if got.Name != body.Name || got.SchemaSql != *body.SchemaSql || got.MigrationSql != body.MigrationSql || got.Status != "queued" {
 		t.Errorf("got %+v, want what we sent", got)
 	}
 	// We chose the rows. The rest are defaults.
@@ -195,7 +198,7 @@ func TestFilterAndStats(t *testing.T) {
 		"add_orders_index": {Verdict: rehearsal.VerdictDangerous, Requests: []rehearsal.RequestReport{{SlowestMs: 8400}, {SlowestMs: 3}}},
 		"100% safe":        {Verdict: rehearsal.VerdictSafe, Requests: []rehearsal.RequestReport{{SlowestMs: 14}}},
 	} {
-		if _, err := client.CreateRehearsalWithResponse(t.Context(), apiclient.NewRehearsal{Name: name, SchemaSql: "s", MigrationSql: "m"}); err != nil {
+		if _, err := client.CreateRehearsalWithResponse(t.Context(), apiclient.NewRehearsal{Name: name, SchemaSql: ptr("s"), MigrationSql: "m"}); err != nil {
 			t.Fatal(err)
 		}
 		job, err := jobs.Claim(t.Context(), "w", time.Minute)
@@ -206,7 +209,7 @@ func TestFilterAndStats(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := client.CreateRehearsalWithResponse(t.Context(), apiclient.NewRehearsal{Name: "still waiting", SchemaSql: "s", MigrationSql: "m"}); err != nil {
+	if _, err := client.CreateRehearsalWithResponse(t.Context(), apiclient.NewRehearsal{Name: "still waiting", SchemaSql: ptr("s"), MigrationSql: "m"}); err != nil {
 		t.Fatal(err)
 	}
 

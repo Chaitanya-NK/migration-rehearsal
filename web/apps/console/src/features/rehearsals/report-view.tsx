@@ -7,7 +7,7 @@ import { GrowthCard } from "./growth-card";
 import { LockTimeline } from "./lock-timeline";
 import { type Entry, longestWait, toEntries, toHeadline, toMarkedLines } from "./report";
 import { SaferCard } from "./safer-card";
-import { StatusBadge } from "./status-badge";
+import { StatusBadge } from "@/lib/status-badge";
 import { useReport } from "./use-report";
 
 const tones = { dangerous: "danger", risky: "warning", safe: "success" } as const;

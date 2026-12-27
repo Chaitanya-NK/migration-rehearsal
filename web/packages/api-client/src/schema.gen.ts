@@ -96,6 +96,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all projects. The one that was used last comes first. */
+        get: operations["listProjects"];
+        put?: never;
+        /** Create a project with its first schema */
+        post: operations["createProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one project, with the versions of its schema */
+        get: operations["getProject"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a project and its schemas
+         * @description Its rehearsals stay. Only for owners.
+         */
+        delete: operations["deleteProject"];
+        options?: never;
+        head?: never;
+        /**
+         * Change the name or the test conditions
+         * @description Whatever is left out stays as it is.
+         */
+        patch: operations["updateProject"];
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/schemas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload a newer schema
+         * @description The same schema twice counts once. We keep the last 10 versions.
+         */
+        post: operations["uploadSchema"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/hints": {
         parameters: {
             query?: never;
@@ -297,11 +360,72 @@ export interface components {
         };
         /** @enum {string} */
         RehearsalStatus: "queued" | "running" | "finished" | "failed" | "cancelled";
+        NewProject: {
+            /** @description Up to 60 characters. No two projects can have the same one. */
+            name: string;
+            /** @description As written by pg_dump --schema-only */
+            schemaSql: string;
+            settings?: components["schemas"]["RehearsalSettings"];
+        };
+        ProjectChange: {
+            name?: string;
+            settings?: components["schemas"]["RehearsalSettings"];
+        };
+        SchemaUpload: {
+            /** @description As written by pg_dump --schema-only */
+            sql: string;
+        };
+        ProjectSchema: {
+            /** @description Counts up in each project */
+            number: number;
+            tables: number;
+            /** @description In bytes */
+            size: number;
+            /** @description The name of a person */
+            uploadedBy?: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        Project: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: date-time */
+            createdAt: string;
+            settings: components["schemas"]["RehearsalSettings"];
+            /** @description Newest first. The first one is in use. */
+            schemas: components["schemas"]["ProjectSchema"][];
+        };
+        ProjectSummary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: date-time */
+            createdAt: string;
+            settings: components["schemas"]["RehearsalSettings"];
+            schema: components["schemas"]["ProjectSchema"];
+            rehearsals: number;
+            last?: components["schemas"]["LastRehearsal"];
+        };
+        LastRehearsal: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            status: components["schemas"]["RehearsalStatus"];
+            verdict?: components["schemas"]["Verdict"];
+            /** Format: date-time */
+            createdAt: string;
+        };
         NewRehearsal: {
             /** @description Up to 100 characters */
             name: string;
-            /** @description The schema before the migration, as written by pg_dump --schema-only */
-            schemaSql: string;
+            /**
+             * Format: uuid
+             * @description The project that this belongs to. It gives the schema and the settings, unless you send others.
+             */
+            projectId?: string;
+            /** @description The schema before the migration, as written by pg_dump --schema-only. Required without a project. */
+            schemaSql?: string;
             migrationSql: string;
             settings?: components["schemas"]["RehearsalSettings"];
         };
@@ -356,6 +480,10 @@ export interface components {
             startedAt?: string;
             /** Format: date-time */
             finishedAt?: string;
+            /** Format: uuid */
+            projectId?: string;
+            /** @description The name of the project */
+            project?: string;
         };
         Rehearsal: components["schemas"]["RehearsalSummary"] & {
             /** @description Why there is no report. Only if the status is failed. */
@@ -701,6 +829,152 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The projects */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ProjectSummary"][];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewProject"];
+            };
+        };
+        responses: {
+            /** @description The project */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectChange"];
+            };
+        };
+        responses: {
+            /** @description The changed project */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    uploadSchema: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SchemaUpload"];
+            };
+        };
+        responses: {
+            /** @description The project, with the new schema in use */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getHints: {
         parameters: {
             query?: never;
@@ -741,6 +1015,8 @@ export interface operations {
                 limit?: number;
                 /** @description A part of the name, in upper or lower case */
                 search?: string;
+                /** @description Only rehearsals of this project */
+                project?: string;
                 verdict?: components["schemas"]["Verdict"];
             };
             header?: never;

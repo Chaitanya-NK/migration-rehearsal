@@ -73,6 +73,122 @@ paths:
               schema: { $ref: "#/components/schemas/Me" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/v1/projects:
+    get:
+      operationId: listProjects
+      summary: List all projects. The one that was used last comes first.
+      tags: [projects]
+      responses:
+        "200":
+          description: The projects
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ProjectSummary" }
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createProject
+      summary: Create a project with its first schema
+      tags: [projects]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewProject" }
+      responses:
+        "201":
+          description: The project
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/projects/{id}:
+    get:
+      operationId: getProject
+      summary: Read one project, with the versions of its schema
+      tags: [projects]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The project
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        default:
+          $ref: "#/components/responses/Problem"
+    patch:
+      operationId: updateProject
+      summary: Change the name or the test conditions
+      description: Whatever is left out stays as it is.
+      tags: [projects]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectChange" }
+      responses:
+        "200":
+          description: The changed project
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteProject
+      summary: Delete a project and its schemas
+      description: Its rehearsals stay. Only for owners.
+      tags: [projects]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Deleted
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/projects/{id}/schemas:
+    post:
+      operationId: uploadSchema
+      summary: Upload a newer schema
+      description: The same schema twice counts once. We keep the last 10 versions.
+      tags: [projects]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SchemaUpload" }
+      responses:
+        "200":
+          description: The project, with the new schema in use
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/v1/hints:
     post:
       operationId: getHints
@@ -121,6 +237,10 @@ paths:
           in: query
           description: A part of the name, in upper or lower case
           schema: { type: string }
+        - name: project
+          in: query
+          description: Only rehearsals of this project
+          schema: { type: string, format: uuid }
         - name: verdict
           in: query
           schema: { $ref: "#/components/schemas/Verdict" }
@@ -337,14 +457,76 @@ components:
     RehearsalStatus:
       type: string
       enum: [queued, running, finished, failed, cancelled]
+    NewProject:
+      type: object
+      required: [name, schemaSql]
+      properties:
+        name: { type: string, description: Up to 60 characters. No two projects can have the same one. }
+        schemaSql: { type: string, description: As written by pg_dump --schema-only }
+        settings: { $ref: "#/components/schemas/RehearsalSettings" }
+    ProjectChange:
+      type: object
+      properties:
+        name: { type: string }
+        settings: { $ref: "#/components/schemas/RehearsalSettings" }
+    SchemaUpload:
+      type: object
+      required: [sql]
+      properties:
+        sql: { type: string, description: As written by pg_dump --schema-only }
+    ProjectSchema:
+      type: object
+      required: [number, tables, size, createdAt]
+      properties:
+        number: { type: integer, description: Counts up in each project }
+        tables: { type: integer }
+        size: { type: integer, description: In bytes }
+        uploadedBy: { type: string, description: The name of a person }
+        createdAt: { type: string, format: date-time }
+    Project:
+      type: object
+      required: [id, name, createdAt, settings, schemas]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        createdAt: { type: string, format: date-time }
+        settings: { $ref: "#/components/schemas/RehearsalSettings" }
+        schemas:
+          type: array
+          description: Newest first. The first one is in use.
+          items: { $ref: "#/components/schemas/ProjectSchema" }
+    ProjectSummary:
+      type: object
+      required: [id, name, createdAt, settings, schema, rehearsals]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        createdAt: { type: string, format: date-time }
+        settings: { $ref: "#/components/schemas/RehearsalSettings" }
+        schema: { $ref: "#/components/schemas/ProjectSchema" }
+        rehearsals: { type: integer }
+        last: { $ref: "#/components/schemas/LastRehearsal" }
+    LastRehearsal:
+      type: object
+      required: [id, name, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        status: { $ref: "#/components/schemas/RehearsalStatus" }
+        verdict: { $ref: "#/components/schemas/Verdict" }
+        createdAt: { type: string, format: date-time }
     NewRehearsal:
       type: object
-      required: [name, schemaSql, migrationSql]
+      required: [name, migrationSql]
       properties:
         name: { type: string, description: Up to 100 characters }
+        projectId:
+          type: string
+          format: uuid
+          description: The project that this belongs to. It gives the schema and the settings, unless you send others.
         schemaSql:
           type: string
-          description: The schema before the migration, as written by pg_dump --schema-only
+          description: The schema before the migration, as written by pg_dump --schema-only. Required without a project.
         migrationSql: { type: string }
         settings: { $ref: "#/components/schemas/RehearsalSettings" }
     RehearsalSettings:
@@ -381,6 +563,8 @@ components:
         createdAt: { type: string, format: date-time }
         startedAt: { type: string, format: date-time }
         finishedAt: { type: string, format: date-time }
+        projectId: { type: string, format: uuid }
+        project: { type: string, description: The name of the project }
     Rehearsal:
       allOf:
         - $ref: "#/components/schemas/RehearsalSummary"

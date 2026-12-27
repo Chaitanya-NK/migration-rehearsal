@@ -99,8 +99,8 @@ func newRehearsals() (app.Rehearsals, *fakeRehearsals) {
 	}, store
 }
 
-func spec(migration string) rehearsal.Spec {
-	return rehearsal.Spec{Name: " Add an index ", SchemaSQL: "CREATE TABLE a ()", MigrationSQL: migration, Settings: rehearsal.DefaultSettings()}
+func spec(migration string) app.Request {
+	return app.Request{Name: " Add an index ", SchemaSQL: "CREATE TABLE a ()", MigrationSQL: migration}
 }
 
 func TestCreateRehearsal(t *testing.T) {
@@ -190,7 +190,7 @@ func TestCancelRehearsal(t *testing.T) {
 func TestCreateSafer(t *testing.T) {
 	uc, store := newRehearsals()
 	in := spec("DROP TABLE a")
-	in.Settings.OneTransaction, in.Settings.Rows = true, 7
+	in.Settings = func(s *rehearsal.Settings) { s.OneTransaction, s.Rows = true, 7 }
 	original, err := uc.Create(t.Context(), owner, in)
 	if err != nil {
 		t.Fatal(err)
@@ -299,5 +299,24 @@ func TestViewersOnlyLook(t *testing.T) {
 	}
 	if len(store.saved) != 1 || store.saved[0].Status != rehearsal.Queued {
 		t.Errorf("the viewer changed something: %+v", store.saved)
+	}
+}
+
+func TestOnlyOwnersDeleteProjects(t *testing.T) {
+	member, viewer := owner, owner
+	member.Role, viewer.Role = account.Member, account.Viewer
+	uc := app.Projects{} // it must refuse before it needs anything
+	for _, who := range []account.Identity{member, viewer} {
+		if err := uc.Delete(t.Context(), who, "p"); apperr.From(err).Kind != apperr.KindForbidden {
+			t.Errorf("Delete() by a %s = %v", who.Role, err)
+		}
+	}
+	_, create := uc.Create(t.Context(), viewer, "n", "s", rehearsal.DefaultSettings())
+	_, update := uc.Update(t.Context(), viewer, "p", app.Change{})
+	_, upload := uc.AddSchema(t.Context(), viewer, "p", "s")
+	for what, err := range map[string]error{"Create": create, "Update": update, "AddSchema": upload} {
+		if apperr.From(err).Kind != apperr.KindForbidden {
+			t.Errorf("%s() by a viewer = %v", what, err)
+		}
 	}
 }

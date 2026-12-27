@@ -21,7 +21,7 @@ import { slowestRequest, toAnswers, toMeasures, toPrice } from "./compare";
 import { GrowthCard } from "./growth-card";
 import { Notes } from "./notes";
 import { SaferStatus } from "./safer-card";
-import { StatusBadge } from "./status-badge";
+import { StatusBadge } from "@/lib/status-badge";
 import { useLiveEvents } from "./use-live-events";
 import { useReport } from "./use-report";
 import { useSafer } from "./use-safer";

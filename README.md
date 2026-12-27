@@ -2,7 +2,7 @@
 
 Test a PostgreSQL migration before production does. Migration Rehearsal will run it on a throwaway database under simulated traffic, show what it blocks, and try a safer version.
 
-**Status: milestone 5.** People sign in with GitHub, and every team sees only its own rehearsals. You can rehearse a migration from the console or the command line, watch it live, and read a full report. If it is not safe, the tool writes a safer version, rehearses that too, and compares the two. A second run with fewer rows shows how the times grow with the table.
+**Status: milestone 5.** People sign in with GitHub, and every team sees only its own rehearsals. A project remembers a schema and its test conditions. You can rehearse a migration from the console or the command line, watch it live, and read a full report. If it is not safe, the tool writes a safer version, rehearses that too, and compares the two. A second run with fewer rows shows how the times grow with the table.
 
 ## Start
 

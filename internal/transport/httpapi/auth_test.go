@@ -103,21 +103,28 @@ func TestSignInWithGitHub(t *testing.T) {
 func TestOnlyAFewOperationsArePublic(t *testing.T) {
 	h := newHandlerWithAuth(nil, testAuth("asha"))
 	const id = "/api/v1/rehearsals/0194f0a0-0000-7000-8000-000000000000"
+	const project = "/api/v1/projects/0194f0a0-0000-7000-8000-000000000000"
 	for path, status := range map[string]int{
-		"GET /api/v1/system":          200,
-		"GET /api/v1/auth":            200,
-		"POST /api/v1/auth/local":     403, // this is not development
-		"POST /api/v1/auth/sign-out":  204,
-		"GET /api/v1/me":              401,
-		"POST /api/v1/hints":          401,
-		"GET /api/v1/rehearsals":      401,
-		"GET /api/v1/rehearsal-stats": 401,
-		"POST /api/v1/rehearsals":     401,
-		"GET " + id:                   401,
-		"GET " + id + "/report":       401,
-		"GET " + id + "/events":       401,
-		"POST " + id + "/cancel":      401,
-		"POST " + id + "/safer":       401,
+		"GET /api/v1/system":           200,
+		"GET /api/v1/auth":             200,
+		"POST /api/v1/auth/local":      403, // this is not development
+		"POST /api/v1/auth/sign-out":   204,
+		"GET /api/v1/me":               401,
+		"POST /api/v1/hints":           401,
+		"GET /api/v1/rehearsals":       401,
+		"GET /api/v1/rehearsal-stats":  401,
+		"POST /api/v1/rehearsals":      401,
+		"GET " + id:                    401,
+		"GET " + id + "/report":        401,
+		"GET " + id + "/events":        401,
+		"POST " + id + "/cancel":       401,
+		"GET /api/v1/projects":         401,
+		"POST /api/v1/projects":        401,
+		"GET " + project:               401,
+		"PATCH " + project:             401,
+		"DELETE " + project:            401,
+		"POST " + project + "/schemas": 401,
+		"POST " + id + "/safer":        401,
 	} {
 		for _, cookie := range []string{"", "guess"} {
 			method, address, _ := strings.Cut(path, " ")

@@ -195,3 +195,32 @@ test("gives hints while somebody writes", async () => {
   fireEvent.change(editor, { target: { value: "" } });
   expect(screen.queryByText("One thing to look at")).toBeNull();
 });
+
+test("takes the schema and the settings from the project", async () => {
+  const { settings } = earlier;
+  const schema = { number: 3, tables: 42, size: 10, createdAt: "2026-12-26T10:00:00Z" };
+  answer = (request) => {
+    if (request.url.endsWith("/projects"))
+      return Response.json({
+        items: [
+          { id: "p1", name: "storefront", settings, schema, rehearsals: 0, createdAt: "" },
+          { id: "p2", name: "billing", settings, schema, rehearsals: 0, createdAt: "" },
+        ],
+      });
+    if (request.url.endsWith("/hints")) return Response.json({ hints: [] });
+    return Response.json({ ...earlier, id: "2" }, { status: 201 });
+  };
+  const router = open("/rehearsals/new?project=p2");
+  expect(await screen.findByText("billing, version 3")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Edit migration.sql"), { target: { value: "SELECT 1" } });
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "n" } });
+  fireEvent.click(screen.getByRole("button", { name: "Start rehearsal" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/rehearsals/2"));
+  const sent = requests.find((r) => r.method === "POST" && r.url.endsWith("/rehearsals"))!;
+  expect(await sent.json()).toEqual({
+    name: "n",
+    migrationSql: "SELECT 1",
+    projectId: "p2",
+    settings,
+  });
+});

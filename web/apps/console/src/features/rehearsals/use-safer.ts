@@ -1,7 +1,7 @@
 import type { Rehearsal } from "@rehearsal/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { isActive } from "./status-badge";
+import { isActive } from "@/lib/status-badge";
 
 /** The rehearsal of the safer version, if there is one, and a way to start it. */
 export function useSafer(original: Rehearsal) {

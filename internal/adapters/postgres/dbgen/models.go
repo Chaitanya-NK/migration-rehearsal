@@ -23,6 +23,34 @@ type Organization struct {
 	CreatedAt time.Time
 }
 
+// One for each production database. The settings are where a new rehearsal starts.
+type Project struct {
+	ID              uuid.UUID
+	OrgID           uuid.UUID
+	Name            string
+	PostgresVersion int32
+	TableRows       int64
+	TrafficRate     int32
+	OneTransaction  bool
+	Safer           bool
+	TwoSizes        bool
+	CreatedBy       *uuid.UUID
+	CreatedAt       time.Time
+}
+
+type ProjectSchema struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+	// Counts up in each project. The highest one is in use.
+	Number     int32
+	Sql        string
+	Size       int32
+	Tables     int32
+	Checksum   []byte
+	UploadedBy *uuid.UUID
+	CreatedAt  time.Time
+}
+
 // One row per rehearsal that somebody asked for.
 type Rehearsal struct {
 	// A UUIDv7, so sorting by id also sorts by time.
@@ -51,6 +79,7 @@ type Rehearsal struct {
 	TwoSizes  bool
 	OrgID     uuid.UUID
 	CreatedBy *uuid.UUID
+	ProjectID *uuid.UUID
 }
 
 // What happened during the latest attempt at a rehearsal, in order.

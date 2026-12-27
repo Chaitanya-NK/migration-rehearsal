@@ -100,11 +100,24 @@ func TestTwoSignInsAtOnce(t *testing.T) {
 	}
 }
 
+func clientWithToken(t *testing.T, address site, token string) *apiclient.ClientWithResponses {
+	t.Helper()
+	cookie := func(_ context.Context, r *http.Request) error {
+		r.AddCookie(&http.Cookie{Name: "rehearsal", Value: token})
+		return nil
+	}
+	client, err := apiclient.NewClientWithResponses(address.URL, apiclient.WithRequestEditorFn(cookie))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
 // Somebody from another team must not even learn that a rehearsal exists.
 func TestTeamsCannotSeeEachOther(t *testing.T) {
 	asha, address, pool := newAPI(t)
 	ctx := t.Context()
-	created, err := asha.CreateRehearsalWithResponse(ctx, apiclient.NewRehearsal{Name: "secret", SchemaSql: "CREATE TABLE a (n int)", MigrationSql: "DROP TABLE a"})
+	created, err := asha.CreateRehearsalWithResponse(ctx, apiclient.NewRehearsal{Name: "secret", SchemaSql: ptr("CREATE TABLE a (n int)"), MigrationSql: "DROP TABLE a"})
 	if err != nil || created.JSON201 == nil {
 		t.Fatalf("create: %v, %s", err, created.Body)
 	}
@@ -114,14 +127,7 @@ func TestTeamsCannotSeeEachOther(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cookie := func(_ context.Context, r *http.Request) error {
-		r.AddCookie(&http.Cookie{Name: "rehearsal", Value: token})
-		return nil
-	}
-	mallory, err := apiclient.NewClientWithResponses(address.URL, apiclient.WithRequestEditorFn(cookie))
-	if err != nil {
-		t.Fatal(err)
-	}
+	mallory := clientWithToken(t, address, token)
 	me, err := mallory.GetMeWithResponse(ctx)
 	if err != nil || me.JSON200 == nil || me.JSON200.User.Login != "mallory" {
 		t.Fatalf("me: %v, %s", err, me.Body)

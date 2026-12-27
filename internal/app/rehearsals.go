@@ -17,8 +17,9 @@ const (
 
 // Rehearsals creates and finds rehearsals.
 type Rehearsals struct {
-	Store RehearsalStore
-	Now   Clock
+	Store    RehearsalStore
+	Projects ProjectStore
+	Now      Clock
 	// NewID returns a UUIDv7. Later ones sort after earlier ones.
 	NewID func() string
 	// CheckSQL finds mistakes that need no database, such as a string that never ends.
@@ -36,12 +37,44 @@ func (s Rehearsals) Hints(migration string, oneTransaction bool) []rehearsal.Hin
 	return s.FindHints(migration, oneTransaction)
 }
 
+// Request is what somebody asks for. A project fills in whatever is missing.
+type Request struct {
+	ProjectID    string // empty for no project
+	Name         string
+	SchemaSQL    string // empty for the schema of the project
+	MigrationSQL string
+	// Settings gets those of the project, or else the defaults, and changes them. It
+	// may be nil.
+	Settings func(*rehearsal.Settings)
+}
+
 // Create saves a new rehearsal, which then waits for a worker.
-func (s Rehearsals) Create(ctx context.Context, who account.Identity, spec rehearsal.Spec) (rehearsal.Rehearsal, error) {
+func (s Rehearsals) Create(ctx context.Context, who account.Identity, in Request) (rehearsal.Rehearsal, error) {
 	if !who.CanRun() {
 		return rehearsal.Rehearsal{}, errOnlyLooking()
 	}
-	spec.Name = strings.TrimSpace(spec.Name)
+	spec := rehearsal.Spec{
+		Name: strings.TrimSpace(in.Name), SchemaSQL: in.SchemaSQL, MigrationSQL: in.MigrationSQL, Settings: rehearsal.DefaultSettings(),
+	}
+	project := ""
+	if in.ProjectID != "" {
+		p, err := s.Projects.Get(ctx, who.Organization.ID, in.ProjectID)
+		if err != nil {
+			return rehearsal.Rehearsal{}, err
+		}
+		if p == nil {
+			return rehearsal.Rehearsal{}, errNoProject()
+		}
+		project, spec.Settings = p.Name, p.Settings
+		if spec.SchemaSQL == "" {
+			if spec.SchemaSQL, err = s.Projects.CurrentSchema(ctx, who.Organization.ID, in.ProjectID); err != nil {
+				return rehearsal.Rehearsal{}, err
+			}
+		}
+	}
+	if in.Settings != nil {
+		in.Settings(&spec.Settings)
+	}
 	if err := spec.Validate(); err != nil {
 		return rehearsal.Rehearsal{}, apperr.Wrap(err, apperr.KindInvalid, "invalid_rehearsal", err.Error())
 	}
@@ -49,7 +82,8 @@ func (s Rehearsals) Create(ctx context.Context, who account.Identity, spec rehea
 		return rehearsal.Rehearsal{}, apperr.Wrap(err, apperr.KindInvalid, "invalid_migration", "The migration cannot be read: "+err.Error())
 	}
 	r := rehearsal.Rehearsal{
-		Spec: spec, ID: s.NewID(), OrgID: who.Organization.ID, CreatedBy: who.User.ID, Status: rehearsal.Queued, CreatedAt: s.Now().UTC(),
+		Spec: spec, ID: s.NewID(), OrgID: who.Organization.ID, CreatedBy: who.User.ID,
+		ProjectID: in.ProjectID, Project: project, Status: rehearsal.Queued, CreatedAt: s.Now().UTC(),
 	}
 	if err := s.Store.Create(ctx, r); err != nil {
 		return rehearsal.Rehearsal{}, err

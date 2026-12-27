@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Alert, Button, CodeBlock, CodeEditor, FileCodeIcon, formatBytes } from "@rehearsal/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { Card } from "@/lib/card";
+import { Card } from "./card";
 import { SqlDropzone } from "./sql-dropzone";
 
 export type Schema = { sql: string; /** A file or an earlier rehearsal. */ from: string };
@@ -39,7 +39,7 @@ export function SchemaCard({ schema, onChange }: SchemaCardProps) {
           <div className="min-w-0 flex-1">
             <div className="truncate font-mono text-[13px]">{schema.from}</div>
             <div className="text-xs text-subtle">
-              {formatBytes(new Blob([schema.sql]).size)} of SQL, without any data
+              {formatBytes(new Blob([schema.sql]).size)} of SQL
             </div>
           </div>
           <Button type="button" variant="outline" size="sm" onClick={() => onChange(null)}>
