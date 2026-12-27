@@ -238,3 +238,41 @@ func toUser(row dbgen.User) account.User {
 		GitHubID: row.GithubID, Login: row.Login, Name: row.Name, Email: row.Email, AvatarURL: row.AvatarUrl,
 	}}
 }
+
+// Settings reads what the owners have decided.
+func (a Accounts) Settings(ctx context.Context, orgID string) (account.TeamSettings, error) {
+	org, err := uuid.Parse(orgID)
+	if err != nil {
+		return account.TeamSettings{}, fmt.Errorf("read organization ID: %w", err)
+	}
+	row, err := a.q.GetTeamSettings(ctx, org)
+	if err != nil {
+		return account.TeamSettings{}, fmt.Errorf("read the settings: %w", err)
+	}
+	return account.TeamSettings{Name: row.Name, KeepMonths: int(row.KeepMonths)}, nil
+}
+
+// SetSettings saves them.
+func (a Accounts) SetSettings(ctx context.Context, orgID string, s account.TeamSettings) error {
+	org, err := uuid.Parse(orgID)
+	if err != nil {
+		return fmt.Errorf("read organization ID: %w", err)
+	}
+	err = a.q.SetTeamSettings(ctx, dbgen.SetTeamSettingsParams{ID: org, Name: s.Name, KeepMonths: int32(s.KeepMonths)}) //nolint:gosec // validated, so it is small
+	if err != nil {
+		return fmt.Errorf("save the settings: %w", err)
+	}
+	return nil
+}
+
+// Delete removes an organization with everything in it.
+func (a Accounts) Delete(ctx context.Context, orgID string) error {
+	org, err := uuid.Parse(orgID)
+	if err != nil {
+		return fmt.Errorf("read organization ID: %w", err)
+	}
+	if _, err := a.q.DeleteOrganization(ctx, org); err != nil {
+		return fmt.Errorf("delete the organization: %w", err)
+	}
+	return nil
+}

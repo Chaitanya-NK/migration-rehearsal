@@ -93,6 +93,42 @@ func (q *Queries) DeleteOldInvitations(ctx context.Context, now time.Time) error
 	return err
 }
 
+const deleteOldRehearsals = `-- name: DeleteOldRehearsals :execrows
+DELETE FROM rehearsals WHERE id IN (
+    SELECT r.id FROM rehearsals r JOIN organizations o ON o.id = r.org_id
+    WHERE r.safer_of IS NULL AND r.status NOT IN ('queued', 'running')
+      AND r.created_at < $1::timestamptz - make_interval(months => o.keep_months)
+    ORDER BY r.id LIMIT $2
+)
+`
+
+type DeleteOldRehearsalsParams struct {
+	Now    time.Time
+	AtMost int32
+}
+
+// A few at a time, so that nobody has to wait. A safer version goes with its original.
+func (q *Queries) DeleteOldRehearsals(ctx context.Context, arg DeleteOldRehearsalsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldRehearsals, arg.Now, arg.AtMost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteOrganization = `-- name: DeleteOrganization :execrows
+DELETE FROM organizations WHERE id = $1
+`
+
+// Everything that belongs to the organization goes with it.
+func (q *Queries) DeleteOrganization(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOrganization, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const findInvitation = `-- name: FindInvitation :one
 SELECT i.id, i.org_id, i.token_hash, i.role, i.login, i.created_by, i.created_at, i.expires_at, o.name AS organization, coalesce(u.name, '')::text AS invited_by
 FROM invitations i JOIN organizations o ON o.id = i.org_id LEFT JOIN users u ON u.id = i.created_by
@@ -142,6 +178,22 @@ func (q *Queries) GetRole(ctx context.Context, arg GetRoleParams) (string, error
 	var role string
 	err := row.Scan(&role)
 	return role, err
+}
+
+const getTeamSettings = `-- name: GetTeamSettings :one
+SELECT name, keep_months FROM organizations WHERE id = $1
+`
+
+type GetTeamSettingsRow struct {
+	Name       string
+	KeepMonths int32
+}
+
+func (q *Queries) GetTeamSettings(ctx context.Context, id uuid.UUID) (GetTeamSettingsRow, error) {
+	row := q.db.QueryRow(ctx, getTeamSettings, id)
+	var i GetTeamSettingsRow
+	err := row.Scan(&i.Name, &i.KeepMonths)
+	return i, err
 }
 
 const listInvitations = `-- name: ListInvitations :many
@@ -240,7 +292,7 @@ func (q *Queries) ListMembers(ctx context.Context, orgID uuid.UUID) ([]ListMembe
 }
 
 const listTeams = `-- name: ListTeams :many
-SELECT o.id, o.name, o.created_at, m.role FROM memberships m JOIN organizations o ON o.id = m.org_id
+SELECT o.id, o.name, o.created_at, o.keep_months, m.role FROM memberships m JOIN organizations o ON o.id = m.org_id
 WHERE m.user_id = $1
 ORDER BY lower(o.name), o.id
 `
@@ -263,6 +315,7 @@ func (q *Queries) ListTeams(ctx context.Context, userID uuid.UUID) ([]ListTeamsR
 			&i.Organization.ID,
 			&i.Organization.Name,
 			&i.Organization.CreatedAt,
+			&i.Organization.KeepMonths,
 			&i.Role,
 		); err != nil {
 			return nil, err
@@ -318,6 +371,21 @@ func (q *Queries) SetSessionOrganization(ctx context.Context, arg SetSessionOrga
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setTeamSettings = `-- name: SetTeamSettings :exec
+UPDATE organizations SET name = $2, keep_months = $3 WHERE id = $1
+`
+
+type SetTeamSettingsParams struct {
+	ID         uuid.UUID
+	Name       string
+	KeepMonths int32
+}
+
+func (q *Queries) SetTeamSettings(ctx context.Context, arg SetTeamSettingsParams) error {
+	_, err := q.db.Exec(ctx, setTeamSettings, arg.ID, arg.Name, arg.KeepMonths)
+	return err
 }
 
 const useInvitation = `-- name: UseInvitation :one

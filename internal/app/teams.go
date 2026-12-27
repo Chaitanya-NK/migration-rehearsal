@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -35,6 +36,10 @@ type TeamStore interface {
 	// is in the team already keeps their role, and the invitation stays. It returns
 	// ErrInvitation if somebody was quicker.
 	Accept(ctx context.Context, tokenHash, sessionHash []byte, userID string, now time.Time) error
+	Settings(ctx context.Context, orgID string) (account.TeamSettings, error)
+	SetSettings(ctx context.Context, orgID string, s account.TeamSettings) error
+	// Delete removes the organization with everything in it.
+	Delete(ctx context.Context, orgID string) error
 	// Teams returns all organizations of somebody.
 	Teams(ctx context.Context, userID string) ([]account.Team, error)
 	// Switch reports whether the owner of the session belongs to that organization.
@@ -199,6 +204,53 @@ func (t Teams) Accept(ctx context.Context, who account.Identity, session, token 
 	who.Organization = in.Organization
 	t.Audit.Record(ctx, who, audit.Joined, "as "+string(in.Role))
 	return nil
+}
+
+// Settings returns what the owners have decided.
+func (t Teams) Settings(ctx context.Context, who account.Identity) (account.TeamSettings, error) {
+	return t.Store.Settings(ctx, who.Organization.ID)
+}
+
+// SetSettings changes the settings. The change gets the old ones.
+func (t Teams) SetSettings(ctx context.Context, who account.Identity, change func(*account.TeamSettings)) (account.TeamSettings, error) {
+	if !who.Owns() {
+		return account.TeamSettings{}, errNotOwner()
+	}
+	before, err := t.Store.Settings(ctx, who.Organization.ID)
+	if err != nil {
+		return account.TeamSettings{}, err
+	}
+	after := before
+	change(&after)
+	after.Name = strings.TrimSpace(after.Name)
+	if err := after.Validate(); err != nil {
+		return account.TeamSettings{}, apperr.Wrap(err, apperr.KindInvalid, "invalid_team", err.Error())
+	}
+	if after == before {
+		return after, nil
+	}
+	if err := t.Store.SetSettings(ctx, who.Organization.ID, after); err != nil {
+		return account.TeamSettings{}, err
+	}
+	what := fmt.Sprintf("keep reports for %d months", after.KeepMonths)
+	if after.KeepMonths == before.KeepMonths {
+		what = "was called " + before.Name
+	} else if after.Name != before.Name {
+		what += ", was called " + before.Name
+	}
+	t.Audit.Record(ctx, who, audit.ChangedTeam, after.Name+": "+what)
+	return after, nil
+}
+
+// Delete removes the whole team. The name proves that somebody means it.
+func (t Teams) Delete(ctx context.Context, who account.Identity, name string) error {
+	if !who.Owns() {
+		return errNotOwner()
+	}
+	if strings.TrimSpace(name) != who.Organization.Name {
+		return apperr.New(apperr.KindInvalid, "wrong_name", "This is not the name of the team.")
+	}
+	return t.Store.Delete(ctx, who.Organization.ID)
 }
 
 // Mine returns all teams of somebody.

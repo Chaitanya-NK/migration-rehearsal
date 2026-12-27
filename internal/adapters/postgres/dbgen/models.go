@@ -64,6 +64,8 @@ type Organization struct {
 	ID        uuid.UUID
 	Name      string
 	CreatedAt time.Time
+	// Older rehearsals are deleted, together with their reports.
+	KeepMonths int32
 }
 
 // One for each production database. The settings are where a new rehearsal starts.

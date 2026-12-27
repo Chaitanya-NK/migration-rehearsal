@@ -264,3 +264,12 @@ func idText(id *uuid.UUID) string {
 	}
 	return id.String()
 }
+
+// DeleteOld removes at most this many rehearsals that their team no longer keeps.
+func (s Rehearsals) DeleteOld(ctx context.Context, now time.Time, atMost int) (int, error) {
+	n, err := s.q.DeleteOldRehearsals(ctx, dbgen.DeleteOldRehearsalsParams{Now: now, AtMost: int32(atMost)}) //nolint:gosec // a small constant
+	if err != nil {
+		return 0, fmt.Errorf("delete old rehearsals: %w", err)
+	}
+	return int(n), nil
+}

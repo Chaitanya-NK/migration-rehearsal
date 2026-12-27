@@ -2,8 +2,11 @@
 package account
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Role says what somebody may do in an organization.
@@ -49,6 +52,25 @@ type User struct {
 type Organization struct {
 	ID   string
 	Name string
+}
+
+// TeamSettings are what the owners of a team decide.
+type TeamSettings struct {
+	Name       string
+	KeepMonths int // older rehearsals are deleted
+}
+
+const maxTeamName = 60
+
+// Validate reports a problem in words that suit the user.
+func (s TeamSettings) Validate() error {
+	if strings.TrimSpace(s.Name) == "" || utf8.RuneCountInString(s.Name) > maxTeamName || strings.ContainsRune(s.Name, 0) {
+		return fmt.Errorf("Give the team a name of at most %d characters.", maxTeamName) //nolint:staticcheck // people read this
+	}
+	if s.KeepMonths < 3 || s.KeepMonths > 60 {
+		return errors.New("Keep reports for 3 to 60 months.") //nolint:staticcheck // people read this
+	}
+	return nil
 }
 
 // Identity is somebody at work in one organization. Every use case takes one, and

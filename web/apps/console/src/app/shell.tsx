@@ -9,6 +9,7 @@ import {
   KeyIcon,
   MenuIcon,
   PlayCircleIcon,
+  SettingsIcon,
   Sheet,
   SheetContent,
   Sidebar,
@@ -81,6 +82,12 @@ function Navigation({ onNavigate, className }: { onNavigate?: () => void; classN
             active={pathname.startsWith("/audit")}
           />
         ) : null}
+        <SidebarItem
+          label="Settings"
+          href="/settings"
+          icon={<SettingsIcon />}
+          active={pathname.startsWith("/settings")}
+        />
       </SidebarSection>
       <SidebarSection title="Service">
         <SidebarItem

@@ -17,6 +17,7 @@ export {
   RepeatIcon,
   RewindIcon,
   ServerIcon,
+  SettingsIcon,
   UserPlusIcon,
   UsersIcon,
 } from "@kineticui/icons";

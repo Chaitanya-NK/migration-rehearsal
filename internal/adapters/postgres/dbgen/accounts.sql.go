@@ -123,7 +123,7 @@ func (q *Queries) FindAbandonedOrganization(ctx context.Context) (uuid.UUID, err
 }
 
 const getSession = `-- name: GetSession :one
-SELECT u.id, u.github_id, u.login, u.name, u.email, u.avatar_url, u.created_at, o.id, o.name, o.created_at, m.role, m.active_at
+SELECT u.id, u.github_id, u.login, u.name, u.email, u.avatar_url, u.created_at, o.id, o.name, o.created_at, o.keep_months, m.role, m.active_at
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 JOIN memberships m ON m.user_id = u.id
@@ -159,6 +159,7 @@ func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (GetSess
 		&i.Organization.ID,
 		&i.Organization.Name,
 		&i.Organization.CreatedAt,
+		&i.Organization.KeepMonths,
 		&i.Role,
 		&i.ActiveAt,
 	)

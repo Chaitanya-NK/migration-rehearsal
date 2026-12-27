@@ -124,10 +124,35 @@ export interface paths {
         get: operations["getTeam"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete the team with all its projects, rehearsals, reports and tokens
+         * @description Only for owners. Nobody can undo it.
+         */
+        delete: operations["deleteTeam"];
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/team/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read what the owners have decided */
+        get: operations["getTeamSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change the settings
+         * @description Only for owners. Whatever is left out stays as it is.
+         */
+        patch: operations["changeTeamSettings"];
         trace?: never;
     };
     "/api/v1/team/members/{id}": {
@@ -571,6 +596,17 @@ export interface components {
             members: components["schemas"]["TeamMember"][];
             /** @description The links that nobody has used yet. Empty unless you are an owner. */
             invitations: components["schemas"]["Invitation"][];
+        };
+        TeamSettings: {
+            /** @description Up to 60 characters */
+            name: string;
+            /** @description Older rehearsals are deleted with their reports */
+            keepMonths: number;
+        };
+        TeamSettingsChange: {
+            name?: string;
+            /** @description 3 to 60 */
+            keepMonths?: number;
         };
         ApiToken: {
             /** Format: uuid */
@@ -1279,6 +1315,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Team"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The name of the team. It proves that you mean it. */
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTeamSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeTeamSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamSettingsChange"];
+            };
+        };
+        responses: {
+            /** @description The new settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamSettings"];
                 };
             };
             default: components["responses"]["Problem"];

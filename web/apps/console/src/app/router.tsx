@@ -5,6 +5,7 @@ import { InvitationPage, RequireAccount, SignInPage } from "@/features/account";
 import { AuditPage } from "@/features/audit";
 import { TokensPage } from "@/features/tokens";
 import { TeamPage } from "@/features/team";
+import { SettingsPage } from "@/features/settings";
 import { SystemPage } from "@/features/system";
 import { NotFoundPage } from "./not-found";
 import { Shell } from "./shell";
@@ -28,6 +29,7 @@ export const router = createBrowserRouter([
       { path: "team", element: <TeamPage /> },
       { path: "tokens", element: <TokensPage /> },
       { path: "audit", element: <AuditPage /> },
+      { path: "settings", element: <SettingsPage /> },
       { path: "system", element: <SystemPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],

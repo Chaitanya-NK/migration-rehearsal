@@ -55,3 +55,22 @@ DELETE FROM invitations WHERE expires_at <= sqlc.arg(now);
 -- name: SetSessionOrganization :execrows
 UPDATE sessions s SET org_id = m.org_id FROM memberships m
 WHERE s.token_hash = sqlc.arg(token_hash) AND m.user_id = s.user_id AND m.org_id = sqlc.arg(org_id);
+
+-- name: GetTeamSettings :one
+SELECT name, keep_months FROM organizations WHERE id = $1;
+
+-- name: SetTeamSettings :exec
+UPDATE organizations SET name = $2, keep_months = $3 WHERE id = $1;
+
+-- Everything that belongs to the organization goes with it.
+-- name: DeleteOrganization :execrows
+DELETE FROM organizations WHERE id = $1;
+
+-- A few at a time, so that nobody has to wait. A safer version goes with its original.
+-- name: DeleteOldRehearsals :execrows
+DELETE FROM rehearsals WHERE id IN (
+    SELECT r.id FROM rehearsals r JOIN organizations o ON o.id = r.org_id
+    WHERE r.safer_of IS NULL AND r.status NOT IN ('queued', 'running')
+      AND r.created_at < sqlc.arg(now)::timestamptz - make_interval(months => o.keep_months)
+    ORDER BY r.id LIMIT sqlc.arg(at_most)
+);
