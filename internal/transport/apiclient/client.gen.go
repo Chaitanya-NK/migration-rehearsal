@@ -502,11 +502,18 @@ type RehearsalPage struct {
 
 // RehearsalSettings Anything left out gets its default value
 type RehearsalSettings struct {
+	// DangerousMs A migration that makes others wait for this many milliseconds is dangerous. Two things are dangerous whatever
+	// the limit is: a migration that fails, and a lock that lasts longer when the table grows.
+	DangerousMs *int `json:"dangerousMs,omitempty"`
+
 	// OneTransaction Run the whole file in one transaction, as many migration tools do
 	OneTransaction *bool `json:"oneTransaction,omitempty"`
 
 	// PostgresVersion 14 to 17
 	PostgresVersion *int `json:"postgresVersion,omitempty"`
+
+	// RiskyMs A migration that makes others wait for this many milliseconds is risky. At least 10.
+	RiskyMs *int `json:"riskyMs,omitempty"`
 
 	// Rows Rows in each table
 	Rows *int64 `json:"rows,omitempty"`

@@ -25,11 +25,17 @@ func rehearse(ctx context.Context, args []string, out io.Writer) error {
 	rate := flags.Int("traffic", 200, "requests per second to send")
 	safer := flags.Bool("safer", false, "if the migration is risky, write a safer version and rehearse that too")
 	one := flags.Bool("one-transaction", false, "run the whole file in one transaction, as many tools do")
+	limits := verdict.DefaultLimits()
+	flags.DurationVar(&limits.Risky, "risky", limits.Risky, "how long others may wait before it is risky")
+	flags.DurationVar(&limits.Dangerous, "dangerous", limits.Dangerous, "how long others may wait before it is dangerous")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 1 || *schemaFile == "" {
 		return errors.New("usage: rehearse run --schema schema.sql [options] migration.sql")
+	}
+	if limits.Risky <= 0 || limits.Risky > limits.Dangerous {
+		return errors.New("--risky must be above zero, and not above --dangerous")
 	}
 	file, err := os.ReadFile(flags.Arg(0))
 	if err != nil {
@@ -45,7 +51,7 @@ func rehearse(ctx context.Context, args []string, out io.Writer) error {
 	}
 
 	in := pipeline.Input{
-		Schema: string(schema), Migration: string(file), Rows: *rows, TrafficRate: *rate, OneTransaction: *one,
+		Schema: string(schema), Migration: string(file), Rows: *rows, TrafficRate: *rate, OneTransaction: *one, Limits: limits,
 		On: func(e pipeline.Event) {
 			if e.Text != "" {
 				_, _ = fmt.Fprintln(out, "  "+e.Text)

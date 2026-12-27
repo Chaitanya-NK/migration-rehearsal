@@ -30,11 +30,14 @@ type Settings struct {
 	OneTransaction  bool
 	Safer           bool // rehearse a safer version too, if this one is not safe
 	TwoSizes        bool // run it with fewer rows too, to see how the times grow
+	// A migration that makes others wait for this long is risky or dangerous.
+	RiskyMs     int
+	DangerousMs int
 }
 
 // DefaultSettings are used for everything that the user leaves out.
 func DefaultSettings() Settings {
-	return Settings{PostgresVersion: 17, Rows: 100_000, TrafficRate: 200, Safer: true}
+	return Settings{PostgresVersion: 17, Rows: 100_000, TrafficRate: 200, Safer: true, RiskyMs: 200, DangerousMs: 1000}
 }
 
 // Spec is what a user asks us to rehearse.
@@ -122,6 +125,8 @@ const (
 	maxMigration = 1 << 20
 	maxRows      = 5_000_000
 	maxTraffic   = 1000
+	minLimitMs   = 10 // less is only noise
+	maxLimitMs   = 600_000
 )
 
 // TooLong reports whether a migration is larger than we accept.
@@ -154,6 +159,8 @@ func (s Settings) Validate() error {
 	errs.check(s.PostgresVersion >= 14 && s.PostgresVersion <= 17, "Choose PostgreSQL 14, 15, 16 or 17.")
 	errs.check(s.Rows >= 1 && s.Rows <= maxRows, "Choose between 1 and %d rows.", maxRows)
 	errs.check(s.TrafficRate >= 1 && s.TrafficRate <= maxTraffic, "Choose between 1 and %d requests per second.", maxTraffic)
+	errs.check(s.RiskyMs >= minLimitMs && s.DangerousMs <= maxLimitMs, "Choose limits between %d and %d milliseconds.", minLimitMs, maxLimitMs)
+	errs.check(s.RiskyMs <= s.DangerousMs, "The limit for Dangerous cannot be below the one for Risky.")
 	return errors.Join(errs...)
 }
 

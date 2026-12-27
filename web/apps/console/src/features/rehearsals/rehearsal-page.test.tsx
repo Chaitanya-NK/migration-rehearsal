@@ -21,6 +21,8 @@ const running: Rehearsal = {
     oneTransaction: false,
     safer: true,
     twoSizes: false,
+    riskyMs: 200,
+    dangerousMs: 1_000,
   },
 };
 

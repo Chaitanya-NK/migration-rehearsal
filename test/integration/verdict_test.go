@@ -50,7 +50,7 @@ func TestVerdicts(t *testing.T) {
 			time.Sleep(500 * time.Millisecond)
 			result := migrate(t, sandbox, c.sql, c.one)
 			time.Sleep(500 * time.Millisecond)
-			report := verdict.Judge(result, load.Started(), load.Stop(10*time.Second))
+			report := verdict.Judge(result, load.Started(), load.Stop(10*time.Second), verdict.DefaultLimits())
 
 			text := ""
 			if len(report.Findings) > 0 {

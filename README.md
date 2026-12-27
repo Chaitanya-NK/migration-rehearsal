@@ -33,7 +33,7 @@ Run `make` to list them. The two you will use most are `make check`, which runs 
 
 The database tests run only when `TEST_DATABASE_URL` is set, which `.env` does for you.
 
-To rehearse a migration, and a safer version if it needs one:
+To rehearse a migration, and a safer version if it needs one (`--risky 500ms` and `--dangerous 3s` change the limits):
 
 ```bash
 go run ./cmd/rehearse run --schema test/scenarios/shop/schema.sql --one-transaction --safer test/scenarios/shop/add_column.sql

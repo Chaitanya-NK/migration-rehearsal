@@ -22,7 +22,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { api } from "@/lib/api";
 import { Card } from "@/lib/card";
-import { ConditionFields, toConditions } from "@/lib/conditions";
+import { ConditionFields, LimitFields, toConditions } from "@/lib/conditions";
 import { ago, count, duration, exactTime } from "@/lib/format";
 import { Page } from "@/lib/page";
 import { SqlDropzone } from "@/lib/sql-dropzone";
@@ -251,6 +251,10 @@ function SettingsForm({ project }: { project: Project }) {
           />
         </Field>
         <ConditionFields value={conditions} onChange={setConditions} />
+        <div className="flex flex-col gap-1 border-t border-border pt-4">
+          <h3 className="font-medium">Verdict limits</h3>
+          <LimitFields value={conditions} onChange={setConditions} />
+        </div>
         <Button type="submit" className="w-full" disabled={!changed || save.isPending}>
           {save.isPending ? "Saving…" : changed ? "Save changes" : "Saved"}
         </Button>

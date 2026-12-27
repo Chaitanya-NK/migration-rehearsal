@@ -25,6 +25,7 @@ export { FileDropzone, FileItem, formatBytes } from "./components/kinetic/file-d
 export { Field, Input } from "./components/kinetic/input";
 export { LoadingOverlay } from "./components/kinetic/loading-overlay";
 export { LogViewer, type LogLine } from "./components/kinetic/log-viewer";
+export { NumberInput } from "./components/kinetic/number-input";
 export { ProgressSteps, type ProgressStep } from "./components/kinetic/progress-steps";
 export { SearchInput } from "./components/kinetic/search-input";
 export { Select } from "./components/kinetic/select";

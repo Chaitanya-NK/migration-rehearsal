@@ -48,21 +48,26 @@ type Report struct {
 	Impact   []Impact
 }
 
-const (
-	many       = 1000                   // rows that make a step slow on a big table
-	annoying   = 200 * time.Millisecond // people notice
-	unbearable = time.Second            // people leave
-)
+const many = 1000 // rows that make a step slow on a big table
+
+// Limits say how long others may wait.
+type Limits struct {
+	Risky     time.Duration
+	Dangerous time.Duration
+}
+
+// DefaultLimits are when people notice, and when they leave.
+func DefaultLimits() Limits { return Limits{Risky: 200 * time.Millisecond, Dangerous: time.Second} }
 
 // Judge looks at the migration, and at the traffic that ran at the same time.
-func Judge(result runner.Result, trafficStarted time.Time, samples []traffic.Sample) Report {
+func Judge(result runner.Result, trafficStarted time.Time, samples []traffic.Sample, limits Limits) Report {
 	var report Report
 	if result.Problem != "" {
 		// It stops at the first problem, so that is the last step.
 		report.add(Dangerous, len(result.Steps)-1, "The migration fails: %s", result.Problem)
 	}
-	report.judgeLocks(result.Steps)
-	report.judgeChanges(result.Steps)
+	report.judgeLocks(result.Steps, limits)
+	report.judgeChanges(result.Steps, limits)
 	report.judgeTraffic(samples, result.Start.Sub(trafficStarted), result)
 
 	slices.SortStableFunc(report.Findings, func(a, b Finding) int { return int(b.Level - a.Level) })
@@ -79,7 +84,7 @@ func (r *Report) add(level Level, step int, format string, args ...any) {
 // judgeLocks looks for locks that stop others. A short one is fine, unless it
 // lasts while the migration works through many rows. Then its length depends on
 // the size of the table, and the rehearsal may be much kinder than production.
-func (r *Report) judgeLocks(steps []runner.Step) {
+func (r *Report) judgeLocks(steps []runner.Step, limits Limits) {
 	patient := -1 // a step that could wait for its lock forever
 	for i, step := range steps {
 		for _, lock := range step.Locks {
@@ -102,10 +107,10 @@ func (r *Report) judgeLocks(steps []runner.Step) {
 			case culprit > i:
 				r.add(Dangerous, i, "This stops %s until the transaction ends. Meanwhile, line %d goes through the rows of %s. It took %s here, and takes longer as the table grows.",
 					stops, steps[culprit].Line, table, took)
-			case lock.For >= unbearable:
-				r.add(Dangerous, i, "This stops %s for %s.", stops, took)
-			case lock.For >= annoying:
-				r.add(Risky, i, "This stops %s for %s.", stops, took)
+			case lock.For >= limits.Dangerous:
+				r.add(Dangerous, i, "This stops %s for %s. The limit is %s.", stops, took, limits.Dangerous)
+			case lock.For >= limits.Risky:
+				r.add(Risky, i, "This stops %s for %s. The limit is %s.", stops, took, limits.Risky)
 			}
 		}
 	}
@@ -158,7 +163,7 @@ func slowWork(steps []runner.Step, i int, end time.Duration, preferred string) (
 }
 
 // judgeChanges looks for rows that stay locked until the end of a transaction.
-func (r *Report) judgeChanges(steps []runner.Step) {
+func (r *Report) judgeChanges(steps []runner.Step, limits Limits) {
 	for i, step := range steps {
 		var waited time.Duration
 		for _, wait := range step.Waits {
@@ -167,7 +172,7 @@ func (r *Report) judgeChanges(steps []runner.Step) {
 			}
 		}
 		level := Risky
-		if waited >= unbearable {
+		if waited >= limits.Dangerous {
 			level = Dangerous
 		}
 		found := false
@@ -182,7 +187,7 @@ func (r *Report) judgeChanges(steps []runner.Step) {
 			}
 			r.add(level, i, "%s", text)
 		}
-		if !found && waited >= annoying {
+		if !found && waited >= limits.Risky {
 			r.add(level, i, "Requests waited up to %s for rows that the migration had changed.", round(waited))
 		}
 	}

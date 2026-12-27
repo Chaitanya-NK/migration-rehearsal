@@ -20,7 +20,7 @@ const oneTable = "CREATE TABLE a (n int);"
 func newProject(t *testing.T, client *apiclient.ClientWithResponses, name string) apiclient.Project {
 	t.Helper()
 	res, err := client.CreateProjectWithResponse(t.Context(), apiclient.NewProject{
-		Name: name, SchemaSql: oneTable, Settings: &apiclient.RehearsalSettings{Rows: ptr(int64(5000)), OneTransaction: ptr(true)},
+		Name: name, SchemaSql: oneTable, Settings: &apiclient.RehearsalSettings{Rows: ptr(int64(5000)), OneTransaction: ptr(true), RiskyMs: ptr(300)},
 	})
 	if err != nil || res.JSON201 == nil {
 		t.Fatalf("create project: %v, %s", err, res.Body)
@@ -53,7 +53,7 @@ func TestProjectGivesSchemaAndSettings(t *testing.T) {
 		return *res.JSON201
 	}
 	r := create(apiclient.NewRehearsal{Name: "r1", MigrationSql: "DROP TABLE b"})
-	if r.SchemaSql != newer || *r.Settings.Rows != 5000 || !*r.Settings.OneTransaction || r.Project == nil || *r.Project != "storefront" {
+	if r.SchemaSql != newer || *r.Settings.Rows != 5000 || !*r.Settings.OneTransaction || *r.Settings.RiskyMs != 300 || *r.Settings.DangerousMs != 1000 || r.Project == nil || *r.Project != "storefront" {
 		t.Errorf("the project was not used: %+v", r)
 	}
 	r = create(apiclient.NewRehearsal{
@@ -82,8 +82,9 @@ func TestProjectGivesSchemaAndSettings(t *testing.T) {
 		t.Errorf("rehearsals of the project = %s, %v", mine.Body, err)
 	}
 
-	changed, err := client.UpdateProjectWithResponse(ctx, p.Id, apiclient.ProjectChange{Settings: &apiclient.RehearsalSettings{TrafficRate: ptr(50)}})
-	if err != nil || changed.JSON200 == nil || changed.JSON200.Name != "storefront" || *changed.JSON200.Settings.TrafficRate != 50 || *changed.JSON200.Settings.Rows != 5000 {
+	changed, err := client.UpdateProjectWithResponse(ctx, p.Id, apiclient.ProjectChange{Settings: &apiclient.RehearsalSettings{TrafficRate: ptr(50), DangerousMs: ptr(4000)}})
+	if err != nil || changed.JSON200 == nil || changed.JSON200.Name != "storefront" || *changed.JSON200.Settings.TrafficRate != 50 || *changed.JSON200.Settings.Rows != 5000 ||
+		*changed.JSON200.Settings.RiskyMs != 300 || *changed.JSON200.Settings.DangerousMs != 4000 {
 		t.Errorf("update = %s, %v", changed.Body, err)
 	}
 	taken, err := client.UpdateProjectWithResponse(ctx, p.Id, apiclient.ProjectChange{Name: ptr("Billing")})
@@ -115,6 +116,7 @@ func TestProjectRefusesBadInput(t *testing.T) {
 		"no schema":  {apiclient.NewProject{Name: "a"}, "invalid_schema", "The schema is empty."},
 		"with rows":  {apiclient.NewProject{Name: "a", SchemaSql: oneTable + "\nCOPY a (n) FROM stdin;\n1\n\\.\n"}, "invalid_schema", "--schema-only"},
 		"many rows":  {apiclient.NewProject{Name: "a", SchemaSql: oneTable, Settings: &apiclient.RehearsalSettings{Rows: ptr(int64(1e9))}}, "invalid_project", "rows"},
+		"bad limits": {apiclient.NewProject{Name: "a", SchemaSql: oneTable, Settings: &apiclient.RehearsalSettings{RiskyMs: ptr(5000)}}, "invalid_project", "cannot be below"},
 		"not a dump": {apiclient.NewProject{Name: "a", SchemaSql: "hello"}, "invalid_schema", "line 1"},
 	} {
 		res, err := client.CreateProjectWithResponse(t.Context(), c.in)

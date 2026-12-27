@@ -1,5 +1,5 @@
 import type { RehearsalSettings } from "@rehearsal/api-client";
-import { Field, SegmentedControl, Slider, Switch } from "@rehearsal/ui";
+import { Field, NumberInput, SegmentedControl, Slider, Switch } from "@rehearsal/ui";
 
 export type Conditions = Required<RehearsalSettings>;
 
@@ -11,6 +11,8 @@ export const usualConditions: Conditions = {
   oneTransaction: false,
   safer: true,
   twoSizes: true,
+  riskyMs: 200,
+  dangerousMs: 1_000,
 };
 
 export const toConditions = (settings?: RehearsalSettings): Conditions => ({
@@ -90,5 +92,56 @@ export function ConditionFields({ value, onChange }: ConditionFieldsProps) {
         />
       </div>
     </>
+  );
+}
+
+/** How long others may wait before a verdict gets worse. */
+export function LimitFields({ value, onChange }: ConditionFieldsProps) {
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-xs text-subtle">
+        How long others may wait. A migration that fails, or that locks a table while it reads all
+        of it, is always Dangerous.
+      </p>
+      <Limit
+        label="Risky from"
+        step={50}
+        value={value.riskyMs}
+        onChange={(riskyMs) => onChange({ ...value, riskyMs })}
+      />
+      <Limit
+        label="Dangerous from"
+        step={100}
+        value={value.dangerousMs}
+        onChange={(dangerousMs) => onChange({ ...value, dangerousMs })}
+      />
+    </div>
+  );
+}
+
+type LimitProps = {
+  label: string;
+  step: number;
+  value: number;
+  onChange: (value: number) => void;
+};
+
+function Limit({ label, step, value, onChange }: LimitProps) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-sm">
+        {label} <span className="text-subtle">(ms)</span>
+      </span>
+      {/* The field corrects every key at once, so a higher minimum would spoil typing. */}
+      <NumberInput
+        aria-label={`${label}, in milliseconds`}
+        min={0}
+        max={600_000}
+        step={step}
+        value={value}
+        onValueChange={onChange}
+        className="[&_input]:w-20 [&_input]:text-sm"
+      />
+    </div>
   );
 }
