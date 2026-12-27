@@ -31,6 +31,7 @@ type Deps struct {
 	Projects   app.Projects
 	// Repositories connects projects to GitHub.
 	Repositories app.Repositories
+	Teams        app.Teams
 	Auth         Auth
 	// Closing is closed when the server stops, which ends the live streams.
 	Closing <-chan struct{}

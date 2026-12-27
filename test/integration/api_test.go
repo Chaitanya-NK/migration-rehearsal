@@ -65,6 +65,7 @@ func newAPIWith(t *testing.T, host app.CodeHost) (*apiclient.ClientWithResponses
 			},
 		},
 		Projects:     projectService,
+		Teams:        app.Teams{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID, Site: "https://r.example/"},
 		Repositories: app.Repositories{Host: host, Store: postgres.NewPullRequests(pool), Projects: projectService},
 	}))
 	srv.Config.ReadTimeout = 3 * time.Second // a live stream must survive this

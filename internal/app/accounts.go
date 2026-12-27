@@ -19,7 +19,15 @@ const SessionLength = 30 * 24 * time.Hour
 type AccountStore interface {
 	// SignIn saves the user and the session. Somebody without an organization
 	// gets one: an abandoned one if there is any, or else the new one.
+	//
+	// With an invitation, they join that organization instead, and the session starts
+	// there. It returns ErrInvitation, and saves nothing, if somebody was quicker.
 	SignIn(ctx context.Context, in SignIn) error
+	// Invited reports whether an invitation has ever brought somebody to a team that
+	// they still belong to.
+	Invited(ctx context.Context, gitHubID int64) (bool, error)
+	// FindInvitation returns nil when nobody can use it any more.
+	FindInvitation(ctx context.Context, tokenHash []byte, now time.Time) (*account.Invitation, error)
 	// Find returns nil when there is no such session, or when it has expired.
 	Find(ctx context.Context, tokenHash []byte, now time.Time) (*account.Identity, error)
 	SignOut(ctx context.Context, tokenHash []byte) error
@@ -30,6 +38,7 @@ type SignIn struct {
 	User            account.User // the ID counts only if the user is new
 	NewOrganization account.Organization
 	TokenHash       []byte
+	InvitationHash  []byte // nil without an invitation
 	Now             time.Time
 	ExpiresAt       time.Time
 }
@@ -43,19 +52,49 @@ type Accounts struct {
 	Allowed []string
 }
 
+// ErrInvitation means that a link does not work, or not any more.
+var ErrInvitation = apperr.New(apperr.KindNotFound, "invitation_over", "This invitation does not work any more. Ask for a new one.")
+
+func errOtherAccount(login string) error {
+	return apperr.New(apperr.KindForbidden, "other_account", "This invitation is for the GitHub account "+login+".")
+}
+
 // SignIn starts a session for somebody whom GitHub has identified. It returns the
-// secret token of the session.
-func (a Accounts) SignIn(ctx context.Context, who account.Profile) (string, error) {
-	if !a.allows(who.Login) {
-		return "", apperr.New(apperr.KindForbidden, "not_invited", "This account has no access yet. Ask the owner to add it.")
+// secret token of the session, and whether they have used the invitation, which is
+// the secret of a link or empty.
+func (a Accounts) SignIn(ctx context.Context, who account.Profile, invitation string) (token string, joined bool, err error) {
+	var problem error = apperr.New(apperr.KindForbidden, "not_invited", "This account has no access yet. Ask the owner to add it.")
+	if invitation != "" {
+		found, err := a.Store.FindInvitation(ctx, hash(invitation), a.Now())
+		switch {
+		case err != nil:
+			return "", false, err
+		case found == nil:
+			problem = ErrInvitation
+		case !found.Fits(who):
+			problem = errOtherAccount(found.Login)
+		default:
+			token, err := a.start(ctx, who, hash(invitation))
+			return token, err == nil, err
+		}
 	}
-	return a.start(ctx, who)
+	if !a.allows(who.Login) {
+		invited, err := a.Store.Invited(ctx, who.GitHubID)
+		if err != nil {
+			return "", false, err
+		}
+		if !invited {
+			return "", false, problem
+		}
+	}
+	token, err = a.start(ctx, who, nil)
+	return token, false, err
 }
 
 // SignInLocally starts a session for the account for development. The caller must
 // make sure that this is development.
 func (a Accounts) SignInLocally(ctx context.Context) (string, error) {
-	return a.start(ctx, account.Local())
+	return a.start(ctx, account.Local(), nil)
 }
 
 func (a Accounts) allows(login string) bool {
@@ -67,12 +106,12 @@ func (a Accounts) allows(login string) bool {
 	return false
 }
 
-func (a Accounts) start(ctx context.Context, who account.Profile) (string, error) {
+func (a Accounts) start(ctx context.Context, who account.Profile, invitation []byte) (string, error) {
 	token, now := rand.Text(), a.Now().UTC()
 	err := a.Store.SignIn(ctx, SignIn{
 		User:            account.User{ID: a.NewID(), Profile: who},
 		NewOrganization: account.Organization{ID: a.NewID(), Name: who.DisplayName() + "'s team"},
-		TokenHash:       hash(token), Now: now, ExpiresAt: now.Add(SessionLength),
+		TokenHash:       hash(token), InvitationHash: invitation, Now: now, ExpiresAt: now.Add(SessionLength),
 	})
 	if err != nil {
 		return "", err

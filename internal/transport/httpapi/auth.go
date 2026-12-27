@@ -43,7 +43,7 @@ const (
 )
 
 // Everything else needs an account. A new operation is therefore safe by default.
-var public = map[string]bool{"GetSystemStatus": true, "GetSignInOptions": true, "SignInLocally": true, "SignOut": true}
+var public = map[string]bool{"GetSystemStatus": true, "GetSignInOptions": true, "SignInLocally": true, "SignOut": true, "LookAtInvitation": true}
 
 type contextKey string
 
@@ -119,11 +119,16 @@ func (s server) SignOut(ctx context.Context, _ oas.SignOutRequestObject) (oas.Si
 // GetMe implements GET /api/v1/me.
 func (s server) GetMe(ctx context.Context, _ oas.GetMeRequestObject) (oas.GetMeResponseObject, error) {
 	me := who(ctx)
+	mine, err := s.deps.Teams.Mine(ctx, me)
+	if err != nil {
+		return nil, err
+	}
+	teams := make([]oas.Organization, 0, len(mine))
+	for _, t := range mine {
+		teams = append(teams, oas.Organization{Id: uuid.MustParse(t.ID), Name: t.Name})
+	}
 	return oas.GetMe200JSONResponse{
-		User: oas.User{
-			Id: uuid.MustParse(me.User.ID), Name: me.User.DisplayName(), Login: me.User.Login,
-			Email: optional(me.User.Email), AvatarUrl: optional(me.User.AvatarURL),
-		},
+		User: toUser(me.User), Teams: teams,
 		Organization: oas.Organization{Id: uuid.MustParse(me.Organization.ID), Name: me.Organization.Name},
 		Role:         oas.Role(me.Role),
 	}, nil
@@ -168,17 +173,25 @@ func (a Auth) finishGitHub(w http.ResponseWriter, r *http.Request) error {
 		fail("github")
 		return err
 	}
-	token, err := a.Accounts.SignIn(r.Context(), profile)
-	if apperr.From(err).Kind == apperr.KindForbidden && err != nil {
-		fail(apperr.From(err).Code)
-		return nil
+	next := localPath(handshake.Get("next"))
+	invitation, _ := strings.CutPrefix(next, app.InvitationPath)
+	if invitation == next {
+		invitation = ""
 	}
+	token, joined, err := a.Accounts.SignIn(r.Context(), profile, invitation)
 	if err != nil {
+		if e := apperr.From(err); e.Kind == apperr.KindForbidden || e.Kind == apperr.KindNotFound {
+			fail(e.Code)
+			return nil
+		}
 		fail("internal")
 		return err
 	}
 	http.SetCookie(w, a.session(token))
-	http.Redirect(w, r, localPath(handshake.Get("next")), http.StatusFound) //nolint:gosec // localPath keeps it on our site
+	if joined {
+		next = "/" // the invitation is used up
+	}
+	http.Redirect(w, r, next, http.StatusFound) //nolint:gosec // localPath keeps it on our site
 	return nil
 }
 

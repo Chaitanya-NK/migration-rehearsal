@@ -21,6 +21,14 @@ export {
   SheetContent,
 } from "./components/kinetic/dialog";
 export { DiffViewer } from "./components/kinetic/diff-viewer";
+export {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "./components/kinetic/dropdown-menu";
 export { FileDropzone, FileItem, formatBytes } from "./components/kinetic/file-dropzone";
 export { Field, Input } from "./components/kinetic/input";
 export { LoadingOverlay } from "./components/kinetic/loading-overlay";

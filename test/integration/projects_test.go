@@ -158,7 +158,7 @@ func TestProjectKeepsTheLastSchemas(t *testing.T) {
 func TestProjectsBelongToOneTeam(t *testing.T) {
 	client, address, pool := newAPI(t)
 	p := newProject(t, client, "storefront")
-	token, err := newAccounts(pool).SignIn(t.Context(), account.Profile{GitHubID: 9, Login: "mallory"})
+	token, _, err := newAccounts(pool).SignIn(t.Context(), account.Profile{GitHubID: 9, Login: "mallory"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

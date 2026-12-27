@@ -1,15 +1,18 @@
+import type { ReactNode } from "react";
 import { Alert, Button, buttonVariants, GitBranchIcon, Spinner } from "@rehearsal/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useNavigate, useSearchParams } from "react-router";
 import { api } from "@/lib/api";
 import { Brand } from "@/lib/brand";
-import { useMe } from "./use-me";
+import { useMe } from "@/lib/use-me";
 
 const problems: Record<string, string> = {
   expired: "The sign-in took too long, or it began in another window. Please start again.",
   cancelled: "You cancelled the sign-in at GitHub.",
   github: "GitHub did not confirm who you are. Please try again.",
-  not_invited: "This GitHub account has no access yet. Ask the owner of this server to add it.",
+  not_invited: "This GitHub account has no access yet. Ask an owner of the team for an invitation.",
+  invitation_over: "This invitation does not work any more. Ask for a new one.",
+  other_account: "This invitation is for another GitHub account.",
 };
 
 export function SignInPage() {
@@ -23,20 +26,31 @@ export function SignInPage() {
   if (me.data && !me.error) return <Navigate to={next} replace />;
 
   return (
+    <Entrance title="Sign in" heading="Sign in to Rehearsal">
+      {problem ? (
+        <Alert tone="danger" title="You are not signed in">
+          {problems[problem] ?? "Something went wrong on our side. Please try again."}
+        </Alert>
+      ) : null}
+      <Ways next={next} />
+    </Entrance>
+  );
+}
+
+type EntranceProps = { title: string; heading: string; children: ReactNode };
+
+/** The frame of the pages that need no account. */
+export function Entrance({ title, heading, children }: EntranceProps) {
+  return (
     <div className="grid min-h-dvh bg-surface text-sm text-foreground md:grid-cols-2">
-      <title>Sign in · Rehearsal</title>
+      <title>{`${title} · Rehearsal`}</title>
       <main className="flex flex-col p-6 md:p-10">
         <Brand />
         <div className="m-auto flex w-full max-w-[380px] flex-col gap-5 py-12">
-          <h1 className="font-display text-[32px] leading-[38px] font-semibold tracking-tight">
-            Sign in to Rehearsal
+          <h1 className="font-display text-[32px] leading-[38px] font-semibold tracking-tight [overflow-wrap:anywhere]">
+            {heading}
           </h1>
-          {problem ? (
-            <Alert tone="danger" title="You are not signed in">
-              {problems[problem] ?? "Something went wrong on our side. Please try again."}
-            </Alert>
-          ) : null}
-          <Ways next={next} />
+          {children}
         </div>
       </main>
       <aside className="hidden flex-col justify-center gap-12 overflow-hidden bg-accent p-10 text-accent-foreground md:flex">
@@ -49,7 +63,8 @@ export function SignInPage() {
   );
 }
 
-function Ways({ next }: { next: string }) {
+/** The buttons that let somebody in. */
+export function Ways({ next }: { next: string }) {
   const {
     data: ways,
     error,

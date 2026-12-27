@@ -1,13 +1,15 @@
 import { createBrowserRouter } from "react-router";
 import { NewProjectPage, ProjectPage, ProjectsPage } from "@/features/projects";
 import { NewRehearsalPage, RehearsalPage, RehearsalsPage } from "@/features/rehearsals";
-import { RequireAccount, SignInPage } from "@/features/account";
+import { InvitationPage, RequireAccount, SignInPage } from "@/features/account";
+import { TeamPage } from "@/features/team";
 import { SystemPage } from "@/features/system";
 import { NotFoundPage } from "./not-found";
 import { Shell } from "./shell";
 
 export const router = createBrowserRouter([
   { path: "sign-in", element: <SignInPage /> },
+  { path: "invite/:token", element: <InvitationPage /> },
   {
     element: (
       <RequireAccount>
@@ -21,6 +23,7 @@ export const router = createBrowserRouter([
       { path: "projects", element: <ProjectsPage /> },
       { path: "projects/new", element: <NewProjectPage /> },
       { path: "projects/:id", element: <ProjectPage /> },
+      { path: "team", element: <TeamPage /> },
       { path: "system", element: <SystemPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],

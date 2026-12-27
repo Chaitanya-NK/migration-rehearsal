@@ -1,0 +1,171 @@
+package app
+
+import (
+	"context"
+	"crypto/rand"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/account"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/apperr"
+)
+
+// What a TeamStore returns when a change is not possible.
+var (
+	ErrNoMember  = apperr.New(apperr.KindNotFound, "member_not_found", "This person is not in the team.")
+	ErrLastOwner = apperr.New(apperr.KindConflict, "last_owner", "A team needs an owner. Make somebody else an owner first.")
+)
+
+// TeamStore keeps the people of an organization, and the invitations.
+type TeamStore interface {
+	Members(ctx context.Context, orgID string) ([]account.TeamMember, error)
+	// Invitations returns those that still work, newest first.
+	Invitations(ctx context.Context, orgID string, now time.Time) ([]account.Invitation, error)
+	// SetRole returns ErrNoMember or ErrLastOwner if it is not possible. So does Remove.
+	SetRole(ctx context.Context, orgID, userID string, role account.Role) error
+	Remove(ctx context.Context, orgID, userID string) error
+	Invite(ctx context.Context, in account.Invitation, createdBy string, tokenHash []byte) error
+	// Revoke reports whether there was such an invitation.
+	Revoke(ctx context.Context, orgID, id string) (bool, error)
+	// FindInvitation is the same as in AccountStore.
+	FindInvitation(ctx context.Context, tokenHash []byte, now time.Time) (*account.Invitation, error)
+	// Accept uses up the invitation and moves the session to that team. Somebody who
+	// is in the team already keeps their role, and the invitation stays. It returns
+	// ErrInvitation if somebody was quicker.
+	Accept(ctx context.Context, tokenHash, sessionHash []byte, userID string, now time.Time) error
+	// Teams returns all organizations of somebody.
+	Teams(ctx context.Context, userID string) ([]account.Team, error)
+	// Switch reports whether the owner of the session belongs to that organization.
+	Switch(ctx context.Context, sessionHash []byte, orgID string) (bool, error)
+}
+
+// Teams manages who works together.
+type Teams struct {
+	Store TeamStore
+	Now   Clock
+	NewID func() string
+	Site  string // the address of the console
+}
+
+// People is everybody in a team, and everybody who may still join.
+type People struct {
+	Members     []account.TeamMember
+	Invitations []account.Invitation // only for owners
+}
+
+// People returns the team of somebody.
+func (t Teams) People(ctx context.Context, who account.Identity) (People, error) {
+	members, err := t.Store.Members(ctx, who.Organization.ID)
+	if err != nil || !who.Owns() {
+		return People{Members: members}, err
+	}
+	invitations, err := t.Store.Invitations(ctx, who.Organization.ID, t.Now())
+	return People{Members: members, Invitations: invitations}, err
+}
+
+// SetRole changes what somebody may do.
+func (t Teams) SetRole(ctx context.Context, who account.Identity, userID string, role account.Role) error {
+	if !who.Owns() {
+		return errNotOwner()
+	}
+	if !role.Valid() {
+		return errRole()
+	}
+	return t.Store.SetRole(ctx, who.Organization.ID, userID, role)
+}
+
+// Remove takes somebody out of the team. Everybody can remove themselves.
+func (t Teams) Remove(ctx context.Context, who account.Identity, userID string) error {
+	if !who.Owns() && userID != who.User.ID {
+		return errNotOwner()
+	}
+	return t.Store.Remove(ctx, who.Organization.ID, userID)
+}
+
+var gitHubLogin = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,98}$`)
+
+// Invite creates a link for one person. We store only a hash of its secret, so
+// nobody can see the link again.
+func (t Teams) Invite(ctx context.Context, who account.Identity, role account.Role, login string) (account.Invitation, string, error) {
+	if !who.Owns() {
+		return account.Invitation{}, "", errNotOwner()
+	}
+	if !role.Valid() {
+		return account.Invitation{}, "", errRole()
+	}
+	login = strings.TrimPrefix(strings.TrimSpace(login), "@")
+	if login != "" && !gitHubLogin.MatchString(login) {
+		return account.Invitation{}, "", apperr.New(apperr.KindInvalid, "invalid_login", "Write the GitHub username only, such as asha-rao.")
+	}
+	token, now := rand.Text(), t.Now().UTC()
+	in := account.Invitation{
+		ID: t.NewID(), Organization: who.Organization, Role: role, Login: login, InvitedBy: who.User.DisplayName(),
+		CreatedAt: now, ExpiresAt: now.Add(account.InvitationLength),
+	}
+	if err := t.Store.Invite(ctx, in, who.User.ID, hash(token)); err != nil {
+		return account.Invitation{}, "", err
+	}
+	return in, strings.TrimSuffix(t.Site, "/") + InvitationPath + token, nil
+}
+
+// InvitationPath is where the console shows an invitation. Its secret follows.
+const InvitationPath = "/invite/"
+
+// Revoke makes a link useless.
+func (t Teams) Revoke(ctx context.Context, who account.Identity, id string) error {
+	if !who.Owns() {
+		return errNotOwner()
+	}
+	ok, err := t.Store.Revoke(ctx, who.Organization.ID, id)
+	if err == nil && !ok {
+		return apperr.New(apperr.KindNotFound, "invitation_not_found", "There is no such invitation. Somebody may have used it.")
+	}
+	return err
+}
+
+// Look shows an invitation to anybody who has the link.
+func (t Teams) Look(ctx context.Context, token string) (account.Invitation, error) {
+	in, err := t.Store.FindInvitation(ctx, hash(token), t.Now())
+	if err != nil {
+		return account.Invitation{}, err
+	}
+	if in == nil {
+		return account.Invitation{}, ErrInvitation
+	}
+	return *in, nil
+}
+
+// Accept is for somebody who has signed in already.
+func (t Teams) Accept(ctx context.Context, who account.Identity, session, token string) error {
+	in, err := t.Look(ctx, token)
+	if err != nil {
+		return err
+	}
+	if !in.Fits(who.User.Profile) {
+		return errOtherAccount(in.Login)
+	}
+	return t.Store.Accept(ctx, hash(token), hash(session), who.User.ID, t.Now())
+}
+
+// Mine returns all teams of somebody.
+func (t Teams) Mine(ctx context.Context, who account.Identity) ([]account.Team, error) {
+	return t.Store.Teams(ctx, who.User.ID)
+}
+
+// Switch moves a session to another team.
+func (t Teams) Switch(ctx context.Context, session, orgID string) error {
+	ok, err := t.Store.Switch(ctx, hash(session), orgID)
+	if err == nil && !ok {
+		return apperr.New(apperr.KindNotFound, "team_not_found", "You are not in this team.")
+	}
+	return err
+}
+
+func errNotOwner() error {
+	return apperr.New(apperr.KindForbidden, "not_owner", "Only an owner can manage the team.")
+}
+
+func errRole() error {
+	return apperr.New(apperr.KindInvalid, "invalid_role", "Choose owner, member or viewer.")
+}

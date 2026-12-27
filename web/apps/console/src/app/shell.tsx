@@ -12,6 +12,7 @@ import {
   Sidebar,
   SidebarItem,
   SidebarSection,
+  UsersIcon,
 } from "@rehearsal/ui";
 import { Outlet, ScrollRestoration, useLocation, useNavigate } from "react-router";
 import { Brand } from "@/lib/brand";
@@ -53,6 +54,14 @@ function Navigation({ onNavigate, className }: { onNavigate?: () => void; classN
           href="/projects"
           icon={<DatabaseIcon />}
           active={pathname.startsWith("/projects")}
+        />
+      </SidebarSection>
+      <SidebarSection title="Manage">
+        <SidebarItem
+          label="Team"
+          href="/team"
+          icon={<UsersIcon />}
+          active={pathname.startsWith("/team")}
         />
       </SidebarSection>
       <SidebarSection title="Service">

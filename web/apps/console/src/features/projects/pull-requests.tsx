@@ -17,24 +17,30 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { Card } from "@/lib/card";
 import { ago } from "@/lib/format";
+import { ForMembers, useMe } from "@/lib/use-me";
 
 /** Connects a repository, so that its pull requests get a check. */
 export function PullRequests({ project: { id, repository } }: { project: Project }) {
   const [editing, setEditing] = useState(false);
+  const viewer = useMe().data?.role === "viewer";
   return (
     <Card
       title="Pull requests"
       description="New migrations in a pull request are rehearsed, and GitHub shows the verdict."
       aside={
         repository ? (
-          <Button variant="outline" size="sm" onClick={() => setEditing(!editing)}>
-            {editing ? "Cancel" : "Change"}
-          </Button>
+          <ForMembers>
+            <Button variant="outline" size="sm" onClick={() => setEditing(!editing)}>
+              {editing ? "Cancel" : "Change"}
+            </Button>
+          </ForMembers>
         ) : null
       }
     >
       {repository && !editing ? (
         <Connected repository={repository} />
+      ) : viewer ? (
+        <p className="text-muted">No repository is connected.</p>
       ) : (
         <Choose id={id} current={repository} onDone={() => setEditing(false)} />
       )}

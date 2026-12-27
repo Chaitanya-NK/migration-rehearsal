@@ -1,6 +1,7 @@
 export {
   ActivityIcon,
   CpuIcon,
+  ChevronsUpDownIcon,
   DatabaseIcon,
   FileCodeIcon,
   ExternalLinkIcon,
@@ -14,4 +15,6 @@ export {
   RepeatIcon,
   RewindIcon,
   ServerIcon,
+  UserPlusIcon,
+  UsersIcon,
 } from "@kineticui/icons";

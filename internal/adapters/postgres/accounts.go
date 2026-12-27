@@ -36,13 +36,20 @@ func (a Accounts) SignIn(ctx context.Context, in app.SignIn) error {
 		if err != nil {
 			return fmt.Errorf("save the user: %w", err)
 		}
-		if err := ensureOrganization(ctx, q, userID, in); err != nil {
+		var org *uuid.UUID // nil for the one where they worked last
+		if in.InvitationHash != nil {
+			joined, err := join(ctx, q, in.InvitationHash, userID, in.Now)
+			if err != nil {
+				return err
+			}
+			org = &joined
+		} else if err := ensureOrganization(ctx, q, userID, in); err != nil {
 			return err
 		}
 		if err := q.DeleteOldSessions(ctx, in.Now); err != nil {
 			return fmt.Errorf("delete old sessions: %w", err)
 		}
-		err = q.CreateSession(ctx, dbgen.CreateSessionParams{TokenHash: in.TokenHash, UserID: userID, CreatedAt: in.Now, ExpiresAt: in.ExpiresAt})
+		err = q.CreateSession(ctx, dbgen.CreateSessionParams{TokenHash: in.TokenHash, UserID: userID, OrgID: org, CreatedAt: in.Now, ExpiresAt: in.ExpiresAt})
 		if err != nil {
 			return fmt.Errorf("save the session: %w", err)
 		}
@@ -82,13 +89,29 @@ func (a Accounts) Find(ctx context.Context, tokenHash []byte, now time.Time) (*a
 	if err != nil {
 		return nil, fmt.Errorf("read the session: %w", err)
 	}
+	if row.ActiveAt == nil || now.Sub(*row.ActiveAt) > activityEvery {
+		err := a.q.SaveActivity(ctx, dbgen.SaveActivityParams{OrgID: row.Organization.ID, UserID: row.User.ID, Now: now})
+		if err != nil {
+			return nil, fmt.Errorf("save the activity: %w", err)
+		}
+	}
 	return &account.Identity{
-		User: account.User{ID: row.User.ID.String(), Profile: account.Profile{
-			GitHubID: row.User.GithubID, Login: row.User.Login, Name: row.User.Name, Email: row.User.Email, AvatarURL: row.User.AvatarUrl,
-		}},
+		User:         toUser(row.User),
 		Organization: account.Organization{ID: row.Organization.ID.String(), Name: row.Organization.Name},
 		Role:         account.Role(row.Role),
 	}, nil
+}
+
+// activityEvery keeps us from writing something for every request.
+const activityEvery = 5 * time.Minute
+
+// Invited reports whether an invitation brought somebody to one of their teams.
+func (a Accounts) Invited(ctx context.Context, gitHubID int64) (bool, error) {
+	yes, err := a.q.IsInvited(ctx, gitHubID)
+	if err != nil {
+		return false, fmt.Errorf("look for an invitation: %w", err)
+	}
+	return yes, nil
 }
 
 // SignOut deletes a session.

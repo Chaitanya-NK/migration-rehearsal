@@ -79,6 +79,7 @@ func run(ctx context.Context) error {
 		},
 		Projects:     projectService,
 		Repositories: repositories,
+		Teams:        app.Teams{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID, Site: cfg.PublicURL},
 	})
 	// WriteTimeout stays unset, because a live stream can last for many minutes.
 	srv := &http.Server{

@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -32,6 +34,15 @@ type fakeAccounts struct{ app.AccountStore }
 
 func (fakeAccounts) SignIn(context.Context, app.SignIn) error { return nil }
 
+func (fakeAccounts) Invited(context.Context, int64) (bool, error) { return false, nil }
+
+func (fakeAccounts) FindInvitation(_ context.Context, hash []byte, _ time.Time) (*account.Invitation, error) {
+	if sum := sha256.Sum256([]byte("SECRET")); bytes.Equal(hash, sum[:]) {
+		return &account.Invitation{Login: "tom"}, nil
+	}
+	return nil, nil //nolint:nilnil // documented on the port
+}
+
 func (fakeAccounts) Find(context.Context, []byte, time.Time) (*account.Identity, error) {
 	return nil, nil //nolint:nilnil // documented on the port
 }
@@ -55,6 +66,10 @@ func TestSignInWithGitHub(t *testing.T) {
 		"elsewhere, short": {"asha", "//evil.example", "code=good&state=STATE", true, "/"},
 		"elsewhere, odd":   {"asha", `/\evil.example`, "code=good&state=STATE", true, "/"},
 		"not invited":      {"mallory", "", "code=good&state=STATE", true, "/sign-in?problem=not_invited"},
+		"with a link":      {"tom", "/invite/SECRET", "code=good&state=STATE", true, "/"},
+		"link of another":  {"mallory", "/invite/SECRET", "code=good&state=STATE", true, "/sign-in?problem=other_account"},
+		"used link":        {"mallory", "/invite/USED", "code=good&state=STATE", true, "/sign-in?problem=invitation_over"},
+		"used, but known":  {"asha", "/invite/USED", "code=good&state=STATE", true, "/invite/USED"},
 		"cancelled":        {"asha", "", "error=access_denied&state=STATE", true, "/sign-in?problem=cancelled"},
 		"refused code":     {"asha", "", "code=bad&state=STATE", true, "/sign-in?problem=github"},
 		"wrong state":      {"asha", "", "code=good&state=other", true, "/sign-in?problem=expired"},

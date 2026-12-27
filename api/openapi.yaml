@@ -25,7 +25,7 @@ paths:
       summary: Say how people can sign in
       description: |
         With GitHub, send the browser to /api/v1/auth/github?next=/path. It comes back signed in, with a cookie.
-        Every operation needs that cookie, except this one, getSystemStatus, signInLocally and signOut.
+        Every operation needs that cookie, except this one, getSystemStatus, signInLocally, signOut and lookAtInvitation.
       tags: [accounts]
       responses:
         "200":
@@ -71,6 +71,139 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Me" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/me/organization:
+    put:
+      operationId: switchTeam
+      summary: Work in another of your teams
+      tags: [team]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [id], properties: { id: { type: string, format: uuid } } }
+      responses:
+        "204":
+          description: Done
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/team:
+    get:
+      operationId: getTeam
+      summary: List the people in the team
+      tags: [team]
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Team" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/team/members/{id}:
+    patch:
+      operationId: changeRole
+      summary: Change what somebody may do
+      description: Only for owners. A team keeps at least one owner.
+      tags: [team]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [role], properties: { role: { $ref: "#/components/schemas/Role" } } }
+      responses:
+        "204":
+          description: Done
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: removeMember
+      summary: Take somebody out of the team
+      description: Only for owners, but everybody can remove themselves. The rehearsals stay.
+      tags: [team]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Done
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/team/invitations:
+    post:
+      operationId: invite
+      summary: Create a link that lets one person join
+      description: Only for owners. The link works once, for 7 days. Nobody can read it again later.
+      tags: [team]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewInvitation" }
+      responses:
+        "201":
+          description: Done
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvitationLink" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/team/invitations/{id}:
+    delete:
+      operationId: revokeInvitation
+      summary: Make a link useless
+      description: Only for owners
+      tags: [team]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Done
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/invitations/look:
+    post:
+      operationId: lookAtInvitation
+      summary: Show an invitation to somebody who has the link
+      description: Works without an account
+      tags: [team]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [token], properties: { token: { type: string, description: The secret at the end of the link } } }
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvitationView" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/invitations/accept:
+    post:
+      operationId: acceptInvitation
+      summary: Join the team, and start to work there
+      tags: [team]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [token], properties: { token: { type: string, description: The secret at the end of the link } } }
+      responses:
+        "204":
+          description: Done
         default:
           $ref: "#/components/responses/Problem"
   /api/v1/projects:
@@ -459,11 +592,66 @@ components:
         local: { type: boolean, description: The account for development }
     Me:
       type: object
-      required: [user, organization, role]
+      required: [user, organization, role, teams]
       properties:
         user: { $ref: "#/components/schemas/User" }
         organization: { $ref: "#/components/schemas/Organization" }
         role: { $ref: "#/components/schemas/Role" }
+        teams:
+          type: array
+          description: All teams of this person, with the one from above
+          items: { $ref: "#/components/schemas/Organization" }
+    Team:
+      type: object
+      required: [members, invitations]
+      properties:
+        members:
+          type: array
+          items: { $ref: "#/components/schemas/TeamMember" }
+        invitations:
+          type: array
+          description: The links that nobody has used yet. Empty unless you are an owner.
+          items: { $ref: "#/components/schemas/Invitation" }
+    TeamMember:
+      type: object
+      required: [user, role, rehearsals, joinedAt]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        role: { $ref: "#/components/schemas/Role" }
+        rehearsals: { type: integer, description: That they started in this team }
+        joinedAt: { type: string, format: date-time }
+        activeAt: { type: string, format: date-time, description: Within a few minutes. Missing if they have not been here yet. }
+    NewInvitation:
+      type: object
+      required: [role]
+      properties:
+        role: { $ref: "#/components/schemas/Role" }
+        login: { type: string, description: The only GitHub username that may use it. Without one, anybody with the link can. }
+    Invitation:
+      type: object
+      required: [id, role, createdAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        role: { $ref: "#/components/schemas/Role" }
+        login: { type: string }
+        invitedBy: { type: string, description: The name of a person }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    InvitationLink:
+      type: object
+      required: [url, invitation]
+      properties:
+        url: { type: string }
+        invitation: { $ref: "#/components/schemas/Invitation" }
+    InvitationView:
+      type: object
+      required: [team, role, expiresAt]
+      properties:
+        team: { type: string, description: The name of the team }
+        role: { $ref: "#/components/schemas/Role" }
+        login: { type: string }
+        invitedBy: { type: string }
+        expiresAt: { type: string, format: date-time }
     User:
       type: object
       required: [id, name, login]

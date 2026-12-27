@@ -6,12 +6,15 @@ import { api } from "@/lib/api";
 import { ago, count } from "@/lib/format";
 import { Page } from "@/lib/page";
 import { StatusBadge } from "@/lib/status-badge";
+import { ForMembers } from "@/lib/use-me";
 
 const newButton = (
-  <Link to="/projects/new" className={buttonVariants()}>
-    <PlusIcon size={16} />
-    New project
-  </Link>
+  <ForMembers>
+    <Link to="/projects/new" className={buttonVariants()}>
+      <PlusIcon size={16} />
+      New project
+    </Link>
+  </ForMembers>
 );
 
 export function ProjectsPage() {

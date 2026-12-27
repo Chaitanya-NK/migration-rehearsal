@@ -27,7 +27,7 @@ func TestAccounts(t *testing.T) {
 	ctx, uc := t.Context(), newAccounts(pool)
 	signIn := func(who account.Profile) (string, account.Identity) {
 		t.Helper()
-		token, err := uc.SignIn(ctx, who)
+		token, _, err := uc.SignIn(ctx, who, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -70,7 +70,7 @@ func TestAccounts(t *testing.T) {
 	if me, err := later.Identify(ctx, laptop); err != nil || me != nil {
 		t.Errorf("after a month, Identify() = %v, %v", me, err)
 	}
-	if _, err := later.SignIn(ctx, account.Profile{GitHubID: 2, Login: "daniel"}); err != nil {
+	if _, _, err := later.SignIn(ctx, account.Profile{GitHubID: 2, Login: "daniel"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	var sessions int
@@ -85,7 +85,7 @@ func TestTwoSignInsAtOnce(t *testing.T) {
 	errs := make(chan error)
 	for range 8 {
 		go func() {
-			_, err := uc.SignIn(t.Context(), account.Profile{GitHubID: 1, Login: "asha"})
+			_, _, err := uc.SignIn(t.Context(), account.Profile{GitHubID: 1, Login: "asha"}, "")
 			errs <- err
 		}()
 	}
@@ -123,7 +123,7 @@ func TestTeamsCannotSeeEachOther(t *testing.T) {
 	}
 	id := created.JSON201.Id
 
-	token, err := newAccounts(pool).SignIn(ctx, account.Profile{GitHubID: 9, Login: "mallory"})
+	token, _, err := newAccounts(pool).SignIn(ctx, account.Profile{GitHubID: 9, Login: "mallory"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
