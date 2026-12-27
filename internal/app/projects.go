@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/account"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/audit"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/project"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/apperr"
@@ -39,6 +41,7 @@ type Projects struct {
 	Store ProjectStore
 	Now   Clock
 	NewID func() string
+	Audit Audit
 	// CountTables reads a schema. Its errors tell the user what to do.
 	CountTables func(sql string) (int, error)
 }
@@ -62,6 +65,7 @@ func (s Projects) Create(ctx context.Context, who account.Identity, name, schema
 	if err := s.Store.Create(ctx, p, upload); err != nil {
 		return project.Project{}, err
 	}
+	s.Audit.Record(ctx, who, audit.CreatedProject, p.Name)
 	return s.Get(ctx, who, p.ID)
 }
 
@@ -109,6 +113,7 @@ func (s Projects) Update(ctx context.Context, who account.Identity, id string, c
 	if err != nil {
 		return project.Project{}, err
 	}
+	before := p
 	if change.Name != nil {
 		p.Name = strings.TrimSpace(*change.Name)
 	}
@@ -118,7 +123,13 @@ func (s Projects) Update(ctx context.Context, who account.Identity, id string, c
 	if err := p.Validate(); err != nil {
 		return project.Project{}, apperr.Wrap(err, apperr.KindInvalid, "invalid_project", err.Error())
 	}
-	return p, found(s.Store.Update(ctx, p))
+	if err := found(s.Store.Update(ctx, p)); err != nil {
+		return project.Project{}, err
+	}
+	if what := before.Changes(p); what != "" {
+		s.Audit.Record(ctx, who, audit.ChangedProject, p.Name+": "+what)
+	}
+	return p, nil
 }
 
 // AddSchema uploads a newer schema.
@@ -130,10 +141,18 @@ func (s Projects) AddSchema(ctx context.Context, who account.Identity, id, sql s
 	if err != nil {
 		return project.Project{}, err
 	}
+	before, err := s.Get(ctx, who, id)
+	if err != nil {
+		return project.Project{}, err
+	}
 	if err := found(s.Store.AddSchema(ctx, who.Organization.ID, id, upload)); err != nil {
 		return project.Project{}, err
 	}
-	return s.Get(ctx, who, id)
+	p, err := s.Get(ctx, who, id)
+	if err == nil && len(p.Schemas) > 0 && p.Schemas[0].Number != before.Schemas[0].Number {
+		s.Audit.Record(ctx, who, audit.UploadedSchema, fmt.Sprintf("%s, version %d", p.Name, p.Schemas[0].Number))
+	}
+	return p, err
 }
 
 // Delete removes a project and its schemas. The rehearsals stay.
@@ -141,7 +160,15 @@ func (s Projects) Delete(ctx context.Context, who account.Identity, id string) e
 	if who.Role != account.Owner {
 		return apperr.New(apperr.KindForbidden, "not_owner", "Only an owner can delete a project.")
 	}
-	return found(s.Store.Delete(ctx, who.Organization.ID, id))
+	p, err := s.Get(ctx, who, id)
+	if err != nil {
+		return err
+	}
+	if err := found(s.Store.Delete(ctx, who.Organization.ID, id)); err != nil {
+		return err
+	}
+	s.Audit.Record(ctx, who, audit.DeletedProject, p.Name)
+	return nil
 }
 
 func found(ok bool, err error) error {

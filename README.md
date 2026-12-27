@@ -19,7 +19,7 @@ Load `.env` again in every new terminal.
 
 Open http://localhost:5173 and choose **Continue as local developer**. On the page **System status**, all three parts should say **Working**.
 
-To sign in with GitHub instead, see [docs/github-sign-in.md](docs/github-sign-in.md). To check the migrations of pull requests, see [docs/github-pull-requests.md](docs/github-pull-requests.md).
+To sign in with GitHub instead, see [docs/github-sign-in.md](docs/github-sign-in.md). To check the migrations of pull requests, see [docs/github-pull-requests.md](docs/github-pull-requests.md). For your own CI and scripts, see [docs/api-tokens.md](docs/api-tokens.md).
 
 From another terminal:
 
@@ -54,6 +54,7 @@ db/                  Migrations and queries
 web/apps/console     The React console
 web/packages         ui (Kinetic UI, Ocean theme), api-client, config
 deploy/              Dockerfiles and Compose files
+scripts/             Helpers for development
 docs/adr             Why things are the way they are
 ```
 
@@ -73,5 +74,7 @@ docs/adr             Why things are the way they are
 | `GITHUB_PRIVATE_KEY` | none; turns on the checks of pull requests | api, worker |
 | `GITHUB_EVERY` | `30s` | worker |
 | `SIGN_IN_ALLOWED` | none; GitHub logins, separated by commas | api |
+| `REHEARSAL_URL` | `http://localhost:8080` | rehearse |
+| `REHEARSAL_TOKEN` | none; needed by `check` and `schema` | rehearse |
 | `WORKER_ID` | host name | worker |
 | `WORKER_HEARTBEAT_INTERVAL` | `5s` | worker |

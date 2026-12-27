@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/account"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/audit"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/apperr"
 )
 
@@ -50,6 +51,7 @@ type Accounts struct {
 	NewID func() string
 	// Allowed lists the GitHub logins that may sign in. A single "*" allows everybody.
 	Allowed []string
+	Audit   Audit
 }
 
 // ErrInvitation means that a link does not work, or not any more.
@@ -75,7 +77,12 @@ func (a Accounts) SignIn(ctx context.Context, who account.Profile, invitation st
 			problem = errOtherAccount(found.Login)
 		default:
 			token, err := a.start(ctx, who, hash(invitation))
-			return token, err == nil, err
+			if err != nil {
+				return "", false, err
+			}
+			who := account.Identity{User: account.User{Profile: who}, Organization: found.Organization}
+			a.Audit.Record(ctx, who, audit.Joined, "as "+string(found.Role))
+			return token, true, nil
 		}
 	}
 	if !a.allows(who.Login) {

@@ -10,6 +10,32 @@ import (
 	"github.com/google/uuid"
 )
 
+// For programs. A token works for as long as its user is in the team, and can do less than they can.
+type ApiToken struct {
+	ID        uuid.UUID
+	OrgID     uuid.UUID
+	UserID    uuid.UUID
+	Name      string
+	TokenHash []byte
+	// The last characters, so that people can tell their tokens apart.
+	Hint      string
+	CanRun    bool
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+}
+
+// Who changed what. It keeps names and no IDs, so it still makes sense after somebody has left.
+type AuditEvent struct {
+	ID        uuid.UUID
+	OrgID     uuid.UUID
+	Person    string
+	Token     string
+	Action    string
+	Target    string
+	CreatedAt time.Time
+}
+
 // Links that nobody has used yet. Using one deletes it.
 type Invitation struct {
 	ID        uuid.UUID

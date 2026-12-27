@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/account"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/audit"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/apperr"
 )
@@ -22,6 +23,7 @@ type Rehearsals struct {
 	Now      Clock
 	// NewID returns a UUIDv7. Later ones sort after earlier ones.
 	NewID func() string
+	Audit Audit
 	// CheckSQL finds mistakes that need no database, such as a string that never ends.
 	CheckSQL func(sql string) error
 	// FindHints says what a migration may do. It needs no database either.
@@ -88,6 +90,7 @@ func (s Rehearsals) Create(ctx context.Context, who account.Identity, in Request
 	if err := s.Store.Create(ctx, r); err != nil {
 		return rehearsal.Rehearsal{}, err
 	}
+	s.Audit.Record(ctx, who, audit.StartedRehearsal, r.Name)
 	return r, nil
 }
 
@@ -118,6 +121,9 @@ func (s Rehearsals) Cancel(ctx context.Context, who account.Identity, id string)
 	}
 	if !cancelled && r.Status != rehearsal.Cancelled {
 		return rehearsal.Rehearsal{}, apperr.New(apperr.KindConflict, "rehearsal_over", "This rehearsal is already over.")
+	}
+	if cancelled {
+		s.Audit.Record(ctx, who, audit.CancelledRehearsal, r.Name)
 	}
 	return r, nil
 }
@@ -153,6 +159,7 @@ func (s Rehearsals) CreateSafer(ctx context.Context, who account.Identity, id st
 	if err := s.Store.Create(ctx, *safer); err != nil {
 		return rehearsal.Rehearsal{}, err
 	}
+	s.Audit.Record(ctx, who, audit.StartedRehearsal, "Safer version of "+safer.Name)
 	return *safer, nil
 }
 

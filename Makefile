@@ -7,7 +7,7 @@ LDFLAGS := -s -w -X github.com/Chaitanya-NK/migration-rehearsal/internal/platfor
 TOOL := go tool -modfile=tools/go.mod
 COMPOSE := docker compose -f deploy/compose/compose.dev.yaml
 
-.PHONY: help setup dev stop reset logs generate fmt lint test test-go build build-go check
+.PHONY: help setup dev stop reset logs generate fmt lint test test-go build build-go check schema
 
 help: ## Show this list
 	@grep -hE '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -31,6 +31,9 @@ reset: ## Stop the services and delete the local database
 
 logs: ## Follow the service logs
 	$(COMPOSE) logs --follow
+
+schema: ## Write the schema of main, and upload it if REHEARSAL_TOKEN is set
+	@scripts/schema.sh
 
 generate: ## Rebuild code from the API contract and the SQL queries
 	$(TOOL) oapi-codegen -config api/server.codegen.yaml api/openapi.yaml

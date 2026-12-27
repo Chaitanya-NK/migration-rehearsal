@@ -21,11 +21,14 @@ const usage = `Usage: rehearse <command>
 
 Commands:
   run       Rehearse a migration under traffic, and say whether it is safe
+  check     Rehearse migrations on the server, and fail if they are dangerous
+  schema    Upload the schema of a project to the server
   sandbox   Start a throwaway PostgreSQL to explore, until you press Ctrl+C
   status    Show whether the service is working
   version   Print the version of this program
 
-Set REHEARSAL_URL to choose the server (default http://localhost:8080).`
+Set REHEARSAL_URL to choose the server (default http://localhost:8080). The commands
+check and schema also need REHEARSAL_TOKEN, which you create in the console.`
 
 func main() {
 	lifecycle.Main(func(ctx context.Context) error { return run(ctx, os.Args[1:], os.Stdout) })
@@ -41,6 +44,10 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	case "run":
 		return rehearse(ctx, args[1:], out)
+	case "check":
+		return check(ctx, args[1:], out)
+	case "schema":
+		return uploadSchema(ctx, args[1:], out)
 	case "sandbox":
 		return sandbox(ctx, args[1:], out)
 	case "status":
@@ -53,11 +60,15 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	}
 }
 
-func status(ctx context.Context, args []string, out io.Writer) error {
-	server := os.Getenv("REHEARSAL_URL")
-	if server == "" {
-		server = "http://localhost:8080"
+func serverURL() string {
+	if server := os.Getenv("REHEARSAL_URL"); server != "" {
+		return server
 	}
+	return "http://localhost:8080"
+}
+
+func status(ctx context.Context, args []string, out io.Writer) error {
+	server := serverURL()
 	flags := flag.NewFlagSet("status", flag.ContinueOnError)
 	flags.StringVar(&server, "url", server, "server address")
 	if err := flags.Parse(args); err != nil {

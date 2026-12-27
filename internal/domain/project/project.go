@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -43,9 +44,12 @@ type Upload struct {
 	CreatedAt time.Time
 }
 
+// Newer versions of pg_dump write these lines with a random code each time.
+var randomLine = regexp.MustCompile(`(?m)^\\(un)?restrict .*$`)
+
 // Checksum tells whether two uploads are the same.
 func (u Upload) Checksum() []byte {
-	sum := sha256.Sum256([]byte(u.SQL))
+	sum := sha256.Sum256([]byte(randomLine.ReplaceAllString(u.SQL, "")))
 	return sum[:]
 }
 
@@ -74,4 +78,32 @@ func (p Project) Validate() error {
 		errs = append(errs, errors.New("The name contains a zero byte.")) //nolint:staticcheck // people read this
 	}
 	return errors.Join(append(errs, p.Settings.Validate())...)
+}
+
+// Changes names what is different in a newer version of the project.
+func (p Project) Changes(next Project) string {
+	var out []string
+	note := func(different bool, format string, args ...any) {
+		if different {
+			out = append(out, fmt.Sprintf(format, args...))
+		}
+	}
+	a, b := p.Settings, next.Settings
+	note(p.Name != next.Name, "was called %s", p.Name)
+	note(a.PostgresVersion != b.PostgresVersion, "PostgreSQL %d", b.PostgresVersion)
+	note(a.Rows != b.Rows, "%d rows", b.Rows)
+	note(a.TrafficRate != b.TrafficRate, "%d requests per second", b.TrafficRate)
+	note(a.RiskyMs != b.RiskyMs, "risky from %d ms", b.RiskyMs)
+	note(a.DangerousMs != b.DangerousMs, "dangerous from %d ms", b.DangerousMs)
+	note(a.OneTransaction != b.OneTransaction, "one transaction %s", onOff(b.OneTransaction))
+	note(a.Safer != b.Safer, "safer version %s", onOff(b.Safer))
+	note(a.TwoSizes != b.TwoSizes, "two sizes %s", onOff(b.TwoSizes))
+	return strings.Join(out, ", ")
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
 }

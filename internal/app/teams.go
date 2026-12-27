@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/account"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/audit"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/apperr"
 )
 
@@ -46,6 +47,7 @@ type Teams struct {
 	Now   Clock
 	NewID func() string
 	Site  string // the address of the console
+	Audit Audit
 }
 
 // People is everybody in a team, and everybody who may still join.
@@ -72,7 +74,12 @@ func (t Teams) SetRole(ctx context.Context, who account.Identity, userID string,
 	if !role.Valid() {
 		return errRole()
 	}
-	return t.Store.SetRole(ctx, who.Organization.ID, userID, role)
+	name := t.name(ctx, who, userID)
+	if err := t.Store.SetRole(ctx, who.Organization.ID, userID, role); err != nil {
+		return err
+	}
+	t.Audit.Record(ctx, who, audit.ChangedRole, name+" is now "+string(role))
+	return nil
 }
 
 // Remove takes somebody out of the team. Everybody can remove themselves.
@@ -80,7 +87,27 @@ func (t Teams) Remove(ctx context.Context, who account.Identity, userID string) 
 	if !who.Owns() && userID != who.User.ID {
 		return errNotOwner()
 	}
-	return t.Store.Remove(ctx, who.Organization.ID, userID)
+	name := t.name(ctx, who, userID)
+	if err := t.Store.Remove(ctx, who.Organization.ID, userID); err != nil {
+		return err
+	}
+	if userID == who.User.ID {
+		t.Audit.Record(ctx, who, audit.Left, name)
+	} else {
+		t.Audit.Record(ctx, who, audit.RemovedMember, name)
+	}
+	return nil
+}
+
+// name finds somebody for the audit log.
+func (t Teams) name(ctx context.Context, who account.Identity, userID string) string {
+	members, err := t.Store.Members(ctx, who.Organization.ID)
+	for _, m := range members {
+		if err == nil && m.User.ID == userID {
+			return m.User.DisplayName()
+		}
+	}
+	return "somebody"
 }
 
 var gitHubLogin = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,98}$`)
@@ -106,7 +133,15 @@ func (t Teams) Invite(ctx context.Context, who account.Identity, role account.Ro
 	if err := t.Store.Invite(ctx, in, who.User.ID, hash(token)); err != nil {
 		return account.Invitation{}, "", err
 	}
+	t.Audit.Record(ctx, who, audit.Invited, forWhom(in))
 	return in, strings.TrimSuffix(t.Site, "/") + InvitationPath + token, nil
+}
+
+func forWhom(in account.Invitation) string {
+	if in.Login == "" {
+		return "anybody with the link, as " + string(in.Role)
+	}
+	return in.Login + ", as " + string(in.Role)
 }
 
 // InvitationPath is where the console shows an invitation. Its secret follows.
@@ -117,9 +152,22 @@ func (t Teams) Revoke(ctx context.Context, who account.Identity, id string) erro
 	if !who.Owns() {
 		return errNotOwner()
 	}
+	target := "a link"
+	open, err := t.Store.Invitations(ctx, who.Organization.ID, t.Now())
+	if err != nil {
+		return err
+	}
+	for _, in := range open {
+		if in.ID == id {
+			target = forWhom(in)
+		}
+	}
 	ok, err := t.Store.Revoke(ctx, who.Organization.ID, id)
 	if err == nil && !ok {
 		return apperr.New(apperr.KindNotFound, "invitation_not_found", "There is no such invitation. Somebody may have used it.")
+	}
+	if err == nil {
+		t.Audit.Record(ctx, who, audit.RevokedInvitation, target)
 	}
 	return err
 }
@@ -145,7 +193,12 @@ func (t Teams) Accept(ctx context.Context, who account.Identity, session, token 
 	if !in.Fits(who.User.Profile) {
 		return errOtherAccount(in.Login)
 	}
-	return t.Store.Accept(ctx, hash(token), hash(session), who.User.ID, t.Now())
+	if err := t.Store.Accept(ctx, hash(token), hash(session), who.User.ID, t.Now()); err != nil {
+		return err
+	}
+	who.Organization = in.Organization
+	t.Audit.Record(ctx, who, audit.Joined, "as "+string(in.Role))
+	return nil
 }
 
 // Mine returns all teams of somebody.

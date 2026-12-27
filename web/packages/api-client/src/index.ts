@@ -12,6 +12,10 @@ export type NewInvitation = components["schemas"]["NewInvitation"];
 export type Role = components["schemas"]["Role"];
 export type Team = components["schemas"]["Team"];
 export type TeamMember = components["schemas"]["TeamMember"];
+export type ApiToken = components["schemas"]["ApiToken"];
+export type AuditPage = components["schemas"]["AuditPage"];
+export type CreatedToken = components["schemas"]["CreatedToken"];
+export type NewToken = components["schemas"]["NewToken"];
 export type Hint = components["schemas"]["Hint"];
 export type Me = components["schemas"]["Me"];
 export type NewProject = components["schemas"]["NewProject"];
@@ -36,6 +40,7 @@ export type Report = components["schemas"]["Report"];
 export type SignInOptions = components["schemas"]["SignInOptions"];
 export type SaferVersion = components["schemas"]["SaferVersion"];
 export type Verdict = components["schemas"]["Verdict"];
+export type AuditQuery = NonNullable<paths["/api/v1/audit"]["get"]["parameters"]["query"]>;
 export type RehearsalQuery = NonNullable<paths["/api/v1/rehearsals"]["get"]["parameters"]["query"]>;
 export type Problem = components["schemas"]["Problem"];
 
@@ -129,6 +134,14 @@ export function createApiClient(options: ClientOptions = {}) {
       ),
     acceptInvitation: async (token: string) =>
       check(await http.POST("/api/v1/invitations/accept", { body: { token } })),
+    tokens: async (signal?: AbortSignal) =>
+      unwrap<{ items: ApiToken[] }>(await http.GET("/api/v1/tokens", { signal })).items,
+    createToken: async (body: NewToken) =>
+      unwrap<CreatedToken>(await http.POST("/api/v1/tokens", { body })),
+    revokeToken: async (id: string) =>
+      check(await http.DELETE("/api/v1/tokens/{id}", { params: { path: { id } } })),
+    auditEvents: async (query: AuditQuery, signal?: AbortSignal) =>
+      unwrap<AuditPage>(await http.GET("/api/v1/audit", { params: { query }, signal })),
     systemStatus: async (signal?: AbortSignal) =>
       unwrap<SystemStatus>(await http.GET("/api/v1/system", { signal })),
     hints: async (migrationSql: string, oneTransaction: boolean, signal?: AbortSignal) =>

@@ -37,8 +37,9 @@ func TestProjectGivesSchemaAndSettings(t *testing.T) {
 		t.Errorf("project = %+v", p)
 	}
 
-	newer := oneTable + "\nCREATE TABLE b (n int);"
-	for range 2 { // the same schema twice counts once
+	newer := ""
+	for _, code := range []string{"abc", "xyz"} { // the same schema twice counts once, whatever pg_dump adds
+		newer = "\\restrict " + code + "\n" + oneTable + "\nCREATE TABLE b (n int);"
 		if res, err := client.UploadSchemaWithResponse(ctx, p.Id, apiclient.SchemaUpload{Sql: newer}); err != nil || res.JSON200 == nil || len(res.JSON200.Schemas) != 2 || res.JSON200.Schemas[0].Tables != 2 {
 			t.Fatalf("upload: %v, %s", err, res.Body)
 		}
@@ -53,7 +54,7 @@ func TestProjectGivesSchemaAndSettings(t *testing.T) {
 		return *res.JSON201
 	}
 	r := create(apiclient.NewRehearsal{Name: "r1", MigrationSql: "DROP TABLE b"})
-	if r.SchemaSql != newer || *r.Settings.Rows != 5000 || !*r.Settings.OneTransaction || *r.Settings.RiskyMs != 300 || *r.Settings.DangerousMs != 1000 || r.Project == nil || *r.Project != "storefront" {
+	if r.SchemaSql != strings.Replace(newer, "xyz", "abc", 1) || *r.Settings.Rows != 5000 || !*r.Settings.OneTransaction || *r.Settings.RiskyMs != 300 || *r.Settings.DangerousMs != 1000 || r.Project == nil || *r.Project != "storefront" {
 		t.Errorf("the project was not used: %+v", r)
 	}
 	r = create(apiclient.NewRehearsal{

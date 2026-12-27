@@ -50,14 +50,16 @@ func run(ctx context.Context) error {
 	closing := make(chan struct{})
 	newID := func() string { return uuid.Must(uuid.NewV7()).String() }
 	projects := postgres.NewProjects(pool)
+	audit := app.Audit{Store: postgres.NewAudit(pool), Now: time.Now, NewID: newID, Log: log}
 	auth := httpapi.Auth{
-		Accounts: app.Accounts{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID, Allowed: cfg.SignInAllowed},
+		Tokens:   app.Tokens{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID, Audit: audit},
+		Accounts: app.Accounts{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID, Allowed: cfg.SignInAllowed, Audit: audit},
 		Local:    cfg.LocalAccount(), Secure: cfg.Secure(),
 	}
 	if cfg.HasGitHub() {
 		auth.GitHub = github.NewSignIn(cfg.GitHubClientID, cfg.GitHubClientSecret, strings.TrimSuffix(cfg.PublicURL, "/")+"/api/v1/auth/github/callback")
 	}
-	projectService := app.Projects{Store: projects, Now: time.Now, NewID: newID, CountTables: seed.CountTables}
+	projectService := app.Projects{Store: projects, Now: time.Now, NewID: newID, CountTables: seed.CountTables, Audit: audit}
 	repositories := app.Repositories{Store: postgres.NewPullRequests(pool), Projects: projectService}
 	if cfg.PrivateKey != "" {
 		if repositories.Host, err = github.NewApp(cfg.GitHubClientID, cfg.PrivateKey); err != nil {
@@ -75,11 +77,12 @@ func run(ctx context.Context) error {
 		},
 		Rehearsals: app.Rehearsals{
 			Store: postgres.NewRehearsals(pool), Now: time.Now, CheckSQL: checkSQL, FindHints: findHints,
-			NewID: newID, Projects: projects,
+			NewID: newID, Projects: projects, Audit: audit,
 		},
 		Projects:     projectService,
 		Repositories: repositories,
-		Teams:        app.Teams{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID, Site: cfg.PublicURL},
+		Teams:        app.Teams{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID, Site: cfg.PublicURL, Audit: audit},
+		Audit:        audit,
 	})
 	// WriteTimeout stays unset, because a live stream can last for many minutes.
 	srv := &http.Server{

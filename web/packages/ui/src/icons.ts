@@ -7,6 +7,8 @@ export {
   ExternalLinkIcon,
   GitBranchIcon,
   GitPullRequestIcon,
+  HistoryIcon,
+  KeyIcon,
   LogOutIcon,
   MenuIcon,
   PlayCircleIcon,

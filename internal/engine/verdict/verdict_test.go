@@ -30,6 +30,8 @@ func TestJudgeMigration(t *testing.T) {
 	}{
 		"nothing happens": {runner.Result{Steps: []runner.Step{{}}}, Safe, ""},
 		"fails":           {runner.Result{Problem: "line 1: oops"}, Dangerous, "fails: line 1: oops"},
+		"schema too new":  {runner.Result{Problem: `line 3: column "x" already exists (42701)`}, Dangerous, "already exists (42701). The schema seems to contain this migration already"},
+		"schema too old":  {runner.Result{Problem: `line 3: relation "x" does not exist (42P01)`}, Dangerous, "the schema may be too old"},
 		"short lock":      {runner.Result{Steps: []runner.Step{{Locks: lock(accessExclusive, ms)}}}, Safe, "No lock_timeout"},
 		"short lock that gives up": {
 			runner.Result{Steps: []runner.Step{{Locks: lock(accessExclusive, ms), LockTimeout: true}}}, Safe, "",

@@ -28,6 +28,7 @@ type GitHub interface {
 // Auth holds what is needed to let people in.
 type Auth struct {
 	Accounts app.Accounts
+	Tokens   app.Tokens
 	GitHub   GitHub // nil if it is not set up
 	// Local allows the account for development. Never use it on a public server.
 	Local bool
@@ -44,6 +45,14 @@ const (
 
 // Everything else needs an account. A new operation is therefore safe by default.
 var public = map[string]bool{"GetSystemStatus": true, "GetSignInOptions": true, "SignInLocally": true, "SignOut": true, "LookAtInvitation": true}
+
+// These are all that a program can do with a token. A new operation is therefore only
+// for people, until somebody adds it here.
+var forTokens = map[string]bool{
+	"GetMe": true, "ListProjects": true, "GetProject": true, "UploadSchema": true, "GetHints": true,
+	"CreateRehearsal": true, "GetRehearsal": true, "ListRehearsals": true, "GetRehearsalStats": true, "CancelRehearsal": true,
+	"RehearseSafer": true, "WatchRehearsal": true, "GetReport": true,
+}
 
 type contextKey string
 
@@ -62,6 +71,13 @@ func who(ctx context.Context) account.Identity {
 // requireAccount runs before every operation of the API.
 func (a Auth) requireAccount(next oas.StrictHandlerFunc, operation string) oas.StrictHandlerFunc {
 	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		if secret, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); found && !public[operation] {
+			identity, err := a.program(ctx, strings.TrimSpace(secret), operation)
+			if err != nil {
+				return nil, err
+			}
+			return next(context.WithValue(ctx, identityKey, identity), w, r, request)
+		}
 		token := ""
 		if cookie, err := r.Cookie(a.sessionCookie()); err == nil {
 			token = cookie.Value
@@ -82,6 +98,19 @@ func (a Auth) requireAccount(next oas.StrictHandlerFunc, operation string) oas.S
 		}
 		return next(context.WithValue(ctx, identityKey, *identity), w, r, request)
 	}
+}
+
+func (a Auth) program(ctx context.Context, secret, operation string) (account.Identity, error) {
+	identity, err := a.Tokens.Identify(ctx, secret)
+	switch {
+	case err != nil:
+		return account.Identity{}, err
+	case identity == nil:
+		return account.Identity{}, apperr.New(apperr.KindUnauthorized, "bad_token", "This API token does not work. It may have expired, or somebody has revoked it.")
+	case !forTokens[operation]:
+		return account.Identity{}, apperr.New(apperr.KindForbidden, "not_for_tokens", "An API token cannot do this. Use the console.")
+	}
+	return *identity, nil
 }
 
 func errSignedOut() error {

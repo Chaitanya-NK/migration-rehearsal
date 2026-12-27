@@ -63,7 +63,9 @@ To stop a merge, add a branch rule in the repository that requires the check **M
 
 We leave out pull requests from forks, because anybody can send one and make your machine work.
 
-The rehearsal starts from the newest schema of the project. Upload a new one after you have merged a migration, and then push again if a pull request was already open.
+The rehearsal starts from the newest schema of the project. Upload a new one after you have merged a migration, and then push again if a pull request was already open. A [token](api-tokens.md) lets your CI do that for you.
+
+If the check says that something "already exists", the schema is too new: it contains the migration of this pull request already.
 
 ## What GitHub shows
 

@@ -31,7 +31,7 @@ export interface paths {
         /**
          * Say how people can sign in
          * @description With GitHub, send the browser to /api/v1/auth/github?next=/path. It comes back signed in, with a cookie.
-         *     Every operation needs that cookie, except this one, getSystemStatus, signInLocally, signOut and lookAtInvitation.
+         *     Every operation needs that cookie or an API token, except this one, getSystemStatus, signInLocally, signOut and lookAtInvitation.
          */
         get: operations["getSignInOptions"];
         put?: never;
@@ -225,6 +225,68 @@ export interface paths {
         put?: never;
         /** Join the team, and start to work there */
         post: operations["acceptInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List API tokens
+         * @description Owners see those of the whole team, and others see their own.
+         */
+        get: operations["listTokens"];
+        put?: never;
+        /**
+         * Create an API token
+         * @description Send it as "Authorization: Bearer <token>". It can read, start and cancel rehearsals and upload schemas, but never
+         *     manage people, projects or tokens. It stops working when its owner leaves the team.
+         */
+        post: operations["createToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** End a token at once */
+        delete: operations["revokeToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Say who changed what, newest first
+         * @description Only for owners. We keep it for 12 months.
+         */
+        get: operations["listAuditEvents"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -509,6 +571,57 @@ export interface components {
             members: components["schemas"]["TeamMember"][];
             /** @description The links that nobody has used yet. Empty unless you are an owner. */
             invitations: components["schemas"]["Invitation"][];
+        };
+        ApiToken: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description The last characters of the secret */
+            hint: string;
+            /** @description Whether it can start rehearsals, and not only read */
+            canRun: boolean;
+            /** @description The name of the person it works for */
+            user: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /**
+             * Format: date-time
+             * @description Within a few minutes. Missing if nobody has used it.
+             */
+            usedAt?: string;
+        };
+        NewToken: {
+            /** @description Up to 60 characters */
+            name: string;
+            canRun: boolean;
+            /** @description How long it works. 1 to 365. */
+            days: number;
+        };
+        CreatedToken: {
+            secret: string;
+            token: components["schemas"]["ApiToken"];
+        };
+        AuditEvent: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            at: string;
+            person: string;
+            /** @description The name of the API token they used. Missing for the console. */
+            token?: string;
+            /** @example Uploaded a schema */
+            action: string;
+            target: string;
+        };
+        AuditPage: {
+            items: components["schemas"]["AuditEvent"][];
+            /**
+             * Format: uuid
+             * @description Pass this as "before" to get the next page. Missing on the last page.
+             */
+            next?: string;
         };
         TeamMember: {
             user: components["schemas"]["User"];
@@ -1315,6 +1428,103 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tokens, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ApiToken"][];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewToken"];
+            };
+        };
+        responses: {
+            /** @description The token. Its secret is only in this answer. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedToken"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAuditEvents: {
+        parameters: {
+            query?: {
+                /** @description Return only older events. Use "next" from the previous page. */
+                before?: string;
+                /** @description How many to return, at most 100 */
+                limit?: number;
+                /** @description A part of the person, the token, the action or the target */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the log */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditPage"];
+                };
             };
             default: components["responses"]["Problem"];
         };
