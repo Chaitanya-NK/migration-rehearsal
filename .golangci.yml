@@ -35,7 +35,7 @@ linters:
         domain:
           files: ["**/internal/domain/**", "!$test"]
           list-mode: strict
-          allow: ["$gostd"]
+          allow: ["$gostd", github.com/Chaitanya-NK/migration-rehearsal/internal/domain]
         app:
           files: ["**/internal/app/**", "!$test"]
           list-mode: strict

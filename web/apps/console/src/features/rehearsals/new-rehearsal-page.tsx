@@ -1,37 +1,39 @@
 import { useState } from "react";
-import type { Rehearsal } from "@rehearsal/api-client";
+import type { ProjectSummary, Rehearsal } from "@rehearsal/api-client";
 import {
   Alert,
   Button,
+  buttonVariants,
   CodeEditor,
+  DatabaseIcon,
   Field,
   Input,
   PlayIcon,
-  SegmentedControl,
-  Slider,
+  Select,
   Spinner,
-  Switch,
 } from "@rehearsal/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { api } from "@/lib/api";
 import { Card } from "@/lib/card";
+import { ConditionFields, toConditions } from "@/lib/conditions";
+import { ago, count } from "@/lib/format";
 import { Page } from "@/lib/page";
+import { type Schema, SchemaCard } from "@/lib/schema-card";
+import { SqlDropzone } from "@/lib/sql-dropzone";
 import { Hints } from "./hints";
-import { type Schema, SchemaCard } from "./schema-card";
-import { SqlDropzone } from "./sql-dropzone";
 
-const rowChoices = [
-  { value: "10000", label: "10K" },
-  { value: "100000", label: "100K" },
-  { value: "1000000", label: "1M" },
-  { value: "5000000", label: "5M" },
-];
-const versions = ["14", "15", "16", "17"].map((v) => ({ value: v, label: v }));
-
-/** With ?from=<id> in the address, the form starts with that rehearsal. */
+/**
+ * With ?from=<id> in the address, the form starts with that rehearsal. With
+ * ?project=<id>, it starts with that project.
+ */
 export function NewRehearsalPage() {
-  const from = useSearchParams()[0].get("from");
+  const [params] = useSearchParams();
+  const from = params.get("from");
+  const projects = useQuery({
+    queryKey: ["projects"],
+    queryFn: ({ signal }) => api.listProjects(signal),
+  });
   const source = useQuery({
     queryKey: ["rehearsal", from],
     queryFn: ({ signal }) => api.rehearsal(from!, signal),
@@ -44,9 +46,9 @@ export function NewRehearsalPage() {
       description="Paste a migration. It runs on a throwaway database, never on yours."
       parents={[{ label: "Rehearsals", href: "/" }]}
     >
-      {source.isLoading ? (
+      {source.isLoading || projects.isLoading ? (
         <div className="flex items-center gap-3 text-muted" role="status">
-          <Spinner size="sm" /> Loading the earlier rehearsal…
+          <Spinner size="sm" /> Loading…
         </div>
       ) : (
         <>
@@ -55,26 +57,57 @@ export function NewRehearsalPage() {
               {source.error.message} You can still start a new one.
             </Alert>
           ) : null}
-          <Form key={source.data?.id} source={source.data} />
+          {projects.error ? (
+            <Alert tone="warning" title="Your projects could not be loaded">
+              {projects.error.message} You can still add a schema below.
+            </Alert>
+          ) : null}
+          <Form
+            key={source.data?.id}
+            source={source.data}
+            projects={projects.data ?? []}
+            wanted={params.get("project")}
+          />
         </>
       )}
     </Page>
   );
 }
 
-function Form({ source }: { source?: Rehearsal }) {
+type FormProps = {
+  source?: Rehearsal;
+  projects: ProjectSummary[];
+  /** The ID of the project in the address. */
+  wanted: string | null;
+};
+
+const noProject = "none";
+
+function Form({ source, projects, wanted }: FormProps) {
+  // Without a wish, start with the project that was used last.
+  const [projectId, setProjectId] = useState(
+    () => projects.find((p) => p.id === (source ? source.projectId : (wanted ?? p.id)))?.id,
+  );
+  const project = projects.find((p) => p.id === projectId);
   const [name, setName] = useState(source?.name ?? "");
   const [migration, setMigration] = useState(source?.migrationSql ?? "");
+  // A repeated rehearsal keeps its own schema, even if the project has a newer one.
   const [schema, setSchema] = useState<Schema | null>(
     source ? { sql: source.schemaSql, from: source.name } : null,
   );
-  const [version, setVersion] = useState(String(source?.settings.postgresVersion ?? 17));
-  const [rows, setRows] = useState(String(source?.settings.rows ?? 100_000));
-  const [traffic, setTraffic] = useState(source?.settings.trafficRate ?? 200);
-  const [oneTransaction, setOneTransaction] = useState(source?.settings.oneTransaction ?? false);
+  const [conditions, setConditions] = useState(() =>
+    toConditions(source?.settings ?? project?.settings),
+  );
+  const { oneTransaction } = conditions;
 
-  const [safer, setSafer] = useState(source?.settings.safer ?? true);
-  const [twoSizes, setTwoSizes] = useState(source?.settings.twoSizes ?? true);
+  const choose = (id: string) => {
+    const next = projects.find((p) => p.id === id);
+    setProjectId(next?.id);
+    if (next) {
+      setSchema(null);
+      setConditions(toConditions(next.settings));
+    }
+  };
 
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -83,26 +116,16 @@ function Form({ source }: { source?: Rehearsal }) {
       api.createRehearsal({
         name,
         migrationSql: migration,
-        schemaSql: schema?.sql ?? "",
-        settings: {
-          postgresVersion: Number(version),
-          rows: Number(rows),
-          trafficRate: traffic,
-          oneTransaction,
-          safer,
-          twoSizes,
-        },
+        projectId,
+        schemaSql: schema?.sql,
+        settings: conditions,
       }),
     onSuccess: (created) => {
       void queryClient.invalidateQueries({ queryKey: ["rehearsals"] });
+      void queryClient.invalidateQueries({ queryKey: ["projects"] });
       void navigate(`/rehearsals/${created.id}`);
     },
   });
-
-  // An earlier rehearsal can have a number that is not one of our choices.
-  const rowOptions = rowChoices.some((c) => c.value === rows)
-    ? rowChoices
-    : [{ value: rows, label: Number(rows).toLocaleString("en") }, ...rowChoices];
 
   return (
     <form
@@ -134,11 +157,28 @@ function Form({ source }: { source?: Rehearsal }) {
             setName((current) => current || file.replace(/\.sql$/i, ""));
           }}
         />
-        <SchemaCard schema={schema} onChange={setSchema} />
+        {project && !schema ? (
+          <ProjectSchemaCard project={project} />
+        ) : (
+          <SchemaCard schema={schema} onChange={setSchema} />
+        )}
       </div>
 
       <div className="flex flex-col gap-4 xl:sticky xl:top-8">
         <Card title="Test conditions">
+          {projects.length > 0 ? (
+            <Field label="Project" hint="It gives the schema and the test conditions.">
+              <Select
+                aria-label="Project"
+                options={[
+                  ...projects.map((p) => ({ value: p.id, label: p.name })),
+                  { value: noProject, label: "No project" },
+                ]}
+                value={projectId ?? noProject}
+                onValueChange={choose}
+              />
+            </Field>
+          ) : null}
           <Field label="Name" htmlFor="name">
             <Input
               id="name"
@@ -148,56 +188,7 @@ function Form({ source }: { source?: Rehearsal }) {
               onChange={(event) => setName(event.target.value)}
             />
           </Field>
-          <Field label="PostgreSQL version">
-            <SegmentedControl
-              aria-label="PostgreSQL version"
-              options={versions}
-              defaultValue="17"
-              value={version}
-              onValueChange={setVersion}
-            />
-          </Field>
-          <Field label="Rows in each table" hint="Closer to production gives better timings.">
-            <SegmentedControl
-              aria-label="Rows in each table"
-              options={rowOptions}
-              defaultValue="100000"
-              value={rows}
-              onValueChange={setRows}
-            />
-          </Field>
-          <Field label="Requests per second" hint="Half of them read, and half of them write.">
-            <Slider
-              aria-label="Requests per second"
-              min={20}
-              max={1000}
-              step={20}
-              value={[traffic]}
-              onValueChange={([value]) => setTraffic(value ?? traffic)}
-              showValue
-              className="mb-1"
-            />
-          </Field>
-          <div className="flex flex-col gap-4 border-t border-border pt-4">
-            <Switch
-              label="Run in one transaction"
-              description="Many migration tools do this. Every lock then lasts until the end."
-              checked={oneTransaction}
-              onCheckedChange={setOneTransaction}
-            />
-            <Switch
-              label="Rehearse a safer version"
-              description="If this one is not safe, we write a safer version and run it on a fresh copy."
-              checked={safer}
-              onCheckedChange={setSafer}
-            />
-            <Switch
-              label="Repeat at two table sizes"
-              description="Shows how the wait grows with your data. It takes a little longer."
-              checked={twoSizes}
-              onCheckedChange={setTwoSizes}
-            />
-          </div>
+          <ConditionFields value={conditions} onChange={setConditions} />
           <Button type="submit" className="w-full" disabled={create.isPending}>
             <PlayIcon size={16} />
             {create.isPending ? "Starting…" : "Start rehearsal"}
@@ -210,5 +201,33 @@ function Form({ source }: { source?: Rehearsal }) {
         ) : null}
       </div>
     </form>
+  );
+}
+
+function ProjectSchemaCard({ project: { id, name, schema } }: { project: ProjectSummary }) {
+  return (
+    <Card
+      title="Schema before the migration"
+      aside={
+        <Link to={`/projects/${id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+          Open the project
+        </Link>
+      }
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="flex size-10 items-center justify-center rounded-lg bg-surface-overlay text-muted">
+          <DatabaseIcon size={18} />
+        </span>
+        <div>
+          <div className="font-medium">
+            {name}, version {schema.number}
+          </div>
+          <div className="text-xs text-subtle">
+            {count(schema.tables)} {schema.tables === 1 ? "table" : "tables"}, uploaded{" "}
+            {ago(schema.createdAt)}
+          </div>
+        </div>
+      </div>
+    </Card>
   );
 }

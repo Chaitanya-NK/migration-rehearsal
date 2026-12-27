@@ -126,7 +126,7 @@ func TestFollowARealRehearsal(t *testing.T) {
 	engine := newEngine(t)
 	client, address, pool := newAPI(t)
 	res, err := client.CreateRehearsalWithResponse(t.Context(), apiclient.NewRehearsal{
-		Name: "n", SchemaSql: "CREATE TABLE a (id int PRIMARY KEY, n int)",
+		Name: "n", SchemaSql: ptr("CREATE TABLE a (id int PRIMARY KEY, n int)"),
 		MigrationSql: "BEGIN; LOCK TABLE a; SELECT pg_sleep(2.5); COMMIT",
 	})
 	if err != nil || res.JSON201 == nil {

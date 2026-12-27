@@ -16,6 +16,7 @@ import (
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/rewrite"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/seed"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/buildinfo"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/config"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/lifecycle"
@@ -48,6 +49,7 @@ func run(ctx context.Context) error {
 	}
 	closing := make(chan struct{})
 	newID := func() string { return uuid.Must(uuid.NewV7()).String() }
+	projects := postgres.NewProjects(pool)
 	auth := httpapi.Auth{
 		Accounts: app.Accounts{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID, Allowed: cfg.SignInAllowed},
 		Local:    cfg.LocalAccount(), Secure: cfg.Secure(),
@@ -66,8 +68,9 @@ func run(ctx context.Context) error {
 		},
 		Rehearsals: app.Rehearsals{
 			Store: postgres.NewRehearsals(pool), Now: time.Now, CheckSQL: checkSQL, FindHints: findHints,
-			NewID: newID,
+			NewID: newID, Projects: projects,
 		},
+		Projects: app.Projects{Store: projects, Now: time.Now, NewID: newID, CountTables: seed.CountTables},
 	})
 	// WriteTimeout stays unset, because a live stream can last for many minutes.
 	srv := &http.Server{

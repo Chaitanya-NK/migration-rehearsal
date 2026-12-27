@@ -23,7 +23,8 @@ func Split(file string) ([]Statement, error) {
 		file = file[:at[0]]
 	}
 	var out []Statement
-	start := -1 // where the current statement began
+	start, startLine := -1, 0 // where the current statement began
+	line, counted := 1, 0     // the line of the last statement, so that we count each line once
 	brackets, atomic, lastWord := 0, 0, ""
 	for i := 0; i < len(file); {
 		size, comment, err := token(file, i)
@@ -36,7 +37,7 @@ func Split(file string) ([]Statement, error) {
 		case blank:
 		case text == ";" && brackets <= 0 && atomic == 0:
 			if start >= 0 {
-				out = append(out, Statement{SQL: file[start:i], Line: lineAt(file, start)})
+				out = append(out, Statement{SQL: file[start:i], Line: startLine})
 			}
 			start, brackets, lastWord = -1, 0, ""
 		default:
@@ -44,7 +45,8 @@ func Split(file string) ([]Statement, error) {
 				if text == `\` {
 					return nil, fmt.Errorf("line %d: commands of psql, such as \\set, are not supported", lineAt(file, i))
 				}
-				start = i
+				line += strings.Count(file[counted:i], "\n")
+				start, startLine, counted = i, line, i
 			}
 			word := strings.ToUpper(text)
 			switch {
@@ -63,7 +65,7 @@ func Split(file string) ([]Statement, error) {
 		i += size
 	}
 	if start >= 0 {
-		out = append(out, Statement{SQL: strings.TrimSpace(file[start:]), Line: lineAt(file, start)})
+		out = append(out, Statement{SQL: strings.TrimSpace(file[start:]), Line: startLine})
 	}
 	if len(out) == 0 {
 		return nil, errors.New("the migration has no statements")

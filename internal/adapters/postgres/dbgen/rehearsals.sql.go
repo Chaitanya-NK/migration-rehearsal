@@ -52,8 +52,8 @@ const createRehearsal = `-- name: CreateRehearsal :exec
 WITH created AS (
     INSERT INTO rehearsals (
         id, name, status, schema_sql, migration_sql, postgres_version, table_rows, traffic_rate, one_transaction, created_at,
-        safer, safer_of, two_sizes, org_id, created_by
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        safer, safer_of, two_sizes, org_id, created_by, project_id
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
     RETURNING id
 )
 INSERT INTO rehearsal_jobs (rehearsal_id) SELECT id FROM created
@@ -75,6 +75,7 @@ type CreateRehearsalParams struct {
 	TwoSizes        bool
 	OrgID           uuid.UUID
 	CreatedBy       *uuid.UUID
+	ProjectID       *uuid.UUID
 }
 
 // Every query that a person can reach takes an organization.
@@ -96,16 +97,18 @@ func (q *Queries) CreateRehearsal(ctx context.Context, arg CreateRehearsalParams
 		arg.TwoSizes,
 		arg.OrgID,
 		arg.CreatedBy,
+		arg.ProjectID,
 	)
 	return err
 }
 
 const getRehearsal = `-- name: GetRehearsal :one
-SELECT r.id, r.name, r.status, r.schema_sql, r.migration_sql, r.postgres_version, r.table_rows, r.traffic_rate, r.one_transaction, r.created_at, r.started_at, r.finished_at, r.verdict, r.problem, r.longest_wait_ms, r.safer, r.safer_of, r.two_sizes, r.org_id, r.created_by, coalesce(
+SELECT r.id, r.name, r.status, r.schema_sql, r.migration_sql, r.postgres_version, r.table_rows, r.traffic_rate, r.one_transaction, r.created_at, r.started_at, r.finished_at, r.verdict, r.problem, r.longest_wait_ms, r.safer, r.safer_of, r.two_sizes, r.org_id, r.created_by, r.project_id, coalesce(
     (SELECT s.id FROM rehearsals s WHERE s.safer_of = r.id ORDER BY s.id DESC LIMIT 1),
     '00000000-0000-0000-0000-000000000000'
-)::uuid AS safer_id
-FROM rehearsals r WHERE r.id = $1 AND r.org_id = $2
+)::uuid AS safer_id, coalesce(p.name, '')::text AS project
+FROM rehearsals r LEFT JOIN projects p ON p.id = r.project_id
+WHERE r.id = $1 AND r.org_id = $2
 `
 
 type GetRehearsalParams struct {
@@ -116,6 +119,7 @@ type GetRehearsalParams struct {
 type GetRehearsalRow struct {
 	Rehearsal Rehearsal
 	SaferID   uuid.UUID
+	Project   string
 }
 
 // The latest safer version counts. An ID of zeros means that there is none.
@@ -143,7 +147,9 @@ func (q *Queries) GetRehearsal(ctx context.Context, arg GetRehearsalParams) (Get
 		&i.Rehearsal.TwoSizes,
 		&i.Rehearsal.OrgID,
 		&i.Rehearsal.CreatedBy,
+		&i.Rehearsal.ProjectID,
 		&i.SaferID,
+		&i.Project,
 	)
 	return i, err
 }
@@ -203,21 +209,24 @@ func (q *Queries) GetStats(ctx context.Context, arg GetStatsParams) (GetStatsRow
 }
 
 const listRehearsals = `-- name: ListRehearsals :many
-SELECT id, name, status, verdict, longest_wait_ms, created_at, started_at, finished_at
-FROM rehearsals
-WHERE org_id = $1 AND id < $2 AND safer_of IS NULL
-  AND ($3::text = '' OR verdict = $3::text)
-  AND strpos(lower(name), lower($4::text)) > 0 -- true for an empty search
-ORDER BY id DESC
-LIMIT $5
+SELECT r.id, r.name, r.status, r.verdict, r.longest_wait_ms, r.created_at, r.started_at, r.finished_at,
+       r.project_id, coalesce(p.name, '')::text AS project
+FROM rehearsals r LEFT JOIN projects p ON p.id = r.project_id
+WHERE r.org_id = $1 AND r.id < $2 AND r.safer_of IS NULL
+  AND ($3::text = '' OR r.verdict = $3::text)
+  AND ($4::uuid IS NULL OR r.project_id = $4::uuid)
+  AND strpos(lower(r.name), lower($5::text)) > 0 -- true for an empty search
+ORDER BY r.id DESC
+LIMIT $6
 `
 
 type ListRehearsalsParams struct {
-	OrgID    uuid.UUID
-	Before   uuid.UUID
-	Verdict  string
-	Search   string
-	PageSize int32
+	OrgID     uuid.UUID
+	Before    uuid.UUID
+	Verdict   string
+	ProjectID *uuid.UUID
+	Search    string
+	PageSize  int32
 }
 
 type ListRehearsalsRow struct {
@@ -229,6 +238,8 @@ type ListRehearsalsRow struct {
 	CreatedAt     time.Time
 	StartedAt     *time.Time
 	FinishedAt    *time.Time
+	ProjectID     *uuid.UUID
+	Project       string
 }
 
 // Safer versions are not in lists and numbers, because people find them at the original.
@@ -237,6 +248,7 @@ func (q *Queries) ListRehearsals(ctx context.Context, arg ListRehearsalsParams) 
 		arg.OrgID,
 		arg.Before,
 		arg.Verdict,
+		arg.ProjectID,
 		arg.Search,
 		arg.PageSize,
 	)
@@ -256,6 +268,8 @@ func (q *Queries) ListRehearsals(ctx context.Context, arg ListRehearsalsParams) 
 			&i.CreatedAt,
 			&i.StartedAt,
 			&i.FinishedAt,
+			&i.ProjectID,
+			&i.Project,
 		); err != nil {
 			return nil, err
 		}

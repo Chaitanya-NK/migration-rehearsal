@@ -4,8 +4,8 @@
 WITH created AS (
     INSERT INTO rehearsals (
         id, name, status, schema_sql, migration_sql, postgres_version, table_rows, traffic_rate, one_transaction, created_at,
-        safer, safer_of, two_sizes, org_id, created_by
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        safer, safer_of, two_sizes, org_id, created_by, project_id
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
     RETURNING id
 )
 INSERT INTO rehearsal_jobs (rehearsal_id) SELECT id FROM created;
@@ -15,17 +15,20 @@ INSERT INTO rehearsal_jobs (rehearsal_id) SELECT id FROM created;
 SELECT sqlc.embed(r), coalesce(
     (SELECT s.id FROM rehearsals s WHERE s.safer_of = r.id ORDER BY s.id DESC LIMIT 1),
     '00000000-0000-0000-0000-000000000000'
-)::uuid AS safer_id
-FROM rehearsals r WHERE r.id = sqlc.arg(id) AND r.org_id = sqlc.arg(org_id);
+)::uuid AS safer_id, coalesce(p.name, '')::text AS project
+FROM rehearsals r LEFT JOIN projects p ON p.id = r.project_id
+WHERE r.id = sqlc.arg(id) AND r.org_id = sqlc.arg(org_id);
 
 -- Safer versions are not in lists and numbers, because people find them at the original.
 -- name: ListRehearsals :many
-SELECT id, name, status, verdict, longest_wait_ms, created_at, started_at, finished_at
-FROM rehearsals
-WHERE org_id = sqlc.arg(org_id) AND id < sqlc.arg(before) AND safer_of IS NULL
-  AND (sqlc.arg(verdict)::text = '' OR verdict = sqlc.arg(verdict)::text)
-  AND strpos(lower(name), lower(sqlc.arg(search)::text)) > 0 -- true for an empty search
-ORDER BY id DESC
+SELECT r.id, r.name, r.status, r.verdict, r.longest_wait_ms, r.created_at, r.started_at, r.finished_at,
+       r.project_id, coalesce(p.name, '')::text AS project
+FROM rehearsals r LEFT JOIN projects p ON p.id = r.project_id
+WHERE r.org_id = sqlc.arg(org_id) AND r.id < sqlc.arg(before) AND r.safer_of IS NULL
+  AND (sqlc.arg(verdict)::text = '' OR r.verdict = sqlc.arg(verdict)::text)
+  AND (sqlc.narg(project_id)::uuid IS NULL OR r.project_id = sqlc.narg(project_id)::uuid)
+  AND strpos(lower(r.name), lower(sqlc.arg(search)::text)) > 0 -- true for an empty search
+ORDER BY r.id DESC
 LIMIT sqlc.arg(page_size);
 
 -- name: GetReport :one

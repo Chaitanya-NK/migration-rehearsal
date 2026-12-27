@@ -20,7 +20,7 @@ import { CompareView } from "./compare-view";
 import { stageBadge } from "./live";
 import { NoReport, ReportView } from "./report-view";
 import { RunView } from "./run-view";
-import { isActive, StatusBadge } from "./status-badge";
+import { isActive, StatusBadge } from "@/lib/status-badge";
 import { useLiveEvents } from "./use-live-events";
 import { useReport } from "./use-report";
 
@@ -186,6 +186,14 @@ function Frame({ rehearsal, badge, action, children }: FrameProps) {
       description={
         <span className="flex flex-wrap items-center gap-2">
           {badge}
+          {rehearsal.projectId ? (
+            <Link
+              to={`/projects/${rehearsal.projectId}`}
+              className="font-medium text-foreground underline-offset-4 hover:underline"
+            >
+              {rehearsal.project}
+            </Link>
+          ) : null}
           <span title={exactTime(createdAt)}>
             {`PostgreSQL ${settings.postgresVersion}, ${count(settings.rows ?? 0)} rows in each table, ${ago(createdAt)}`}
           </span>

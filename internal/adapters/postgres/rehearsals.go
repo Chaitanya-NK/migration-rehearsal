@@ -34,13 +34,17 @@ func (s Rehearsals) Create(ctx context.Context, r rehearsal.Rehearsal) error {
 	if err != nil {
 		return err
 	}
+	projectID, err := optionalID(r.ProjectID)
+	if err != nil {
+		return err
+	}
 	err = s.q.CreateRehearsal(ctx, dbgen.CreateRehearsalParams{
 		ID: id, Name: r.Name, Status: string(r.Status), SchemaSql: r.SchemaSQL, MigrationSql: r.MigrationSQL,
 		PostgresVersion: int32(r.Settings.PostgresVersion), //nolint:gosec // validated, so it is small
 		TrafficRate:     int32(r.Settings.TrafficRate),     //nolint:gosec // validated, so it is small
 		TableRows:       r.Settings.Rows, OneTransaction: r.Settings.OneTransaction, CreatedAt: r.CreatedAt,
 		Safer: r.Settings.Safer, SaferOf: saferOf, TwoSizes: r.Settings.TwoSizes,
-		OrgID: orgID, CreatedBy: createdBy,
+		OrgID: orgID, CreatedBy: createdBy, ProjectID: projectID,
 	})
 	if err != nil {
 		return fmt.Errorf("save rehearsal: %w", err)
@@ -62,6 +66,7 @@ func (s Rehearsals) Get(ctx context.Context, orgID, id string) (*rehearsal.Rehea
 		return nil, fmt.Errorf("read rehearsal: %w", err)
 	}
 	r := toRehearsal(row.Rehearsal)
+	r.Project = row.Project
 	if row.SaferID != uuid.Nil {
 		r.SaferID = row.SaferID.String()
 	}
@@ -80,8 +85,12 @@ func (s Rehearsals) List(ctx context.Context, orgID string, filter rehearsal.Fil
 			return nil, fmt.Errorf("read rehearsal ID: %w", err)
 		}
 	}
+	projectID, err := optionalID(filter.Project)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.q.ListRehearsals(ctx, dbgen.ListRehearsalsParams{
-		OrgID: org, Before: key, Verdict: string(filter.Verdict), Search: filter.Search,
+		OrgID: org, Before: key, Verdict: string(filter.Verdict), Search: filter.Search, ProjectID: projectID,
 		PageSize: int32(limit), //nolint:gosec // the use case keeps it small
 	})
 	if err != nil {
@@ -92,7 +101,7 @@ func (s Rehearsals) List(ctx context.Context, orgID string, filter rehearsal.Fil
 		out = append(out, rehearsal.Rehearsal{
 			ID: row.ID.String(), Status: rehearsal.Status(row.Status), Verdict: rehearsal.Verdict(row.Verdict),
 			LongestWaitMs: row.LongestWaitMs, CreatedAt: row.CreatedAt.UTC(), StartedAt: utc(row.StartedAt), FinishedAt: utc(row.FinishedAt),
-			Spec: rehearsal.Spec{Name: row.Name},
+			Spec: rehearsal.Spec{Name: row.Name}, ProjectID: idText(row.ProjectID), Project: row.Project,
 		})
 	}
 	return out, nil
@@ -196,7 +205,7 @@ func (s Rehearsals) Events(ctx context.Context, id string, after int64) ([]rehea
 
 func toRehearsal(row dbgen.Rehearsal) rehearsal.Rehearsal {
 	return rehearsal.Rehearsal{
-		OrgID: row.OrgID.String(), CreatedBy: idText(row.CreatedBy), SaferOf: idText(row.SaferOf),
+		OrgID: row.OrgID.String(), CreatedBy: idText(row.CreatedBy), ProjectID: idText(row.ProjectID), SaferOf: idText(row.SaferOf),
 		ID: row.ID.String(), Status: rehearsal.Status(row.Status), Verdict: rehearsal.Verdict(row.Verdict), Problem: row.Problem,
 		LongestWaitMs: row.LongestWaitMs, CreatedAt: row.CreatedAt.UTC(), StartedAt: utc(row.StartedAt), FinishedAt: utc(row.FinishedAt),
 		Spec: rehearsal.Spec{

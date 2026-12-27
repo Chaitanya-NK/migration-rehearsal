@@ -24,7 +24,7 @@ import { Link, useSearchParams } from "react-router";
 import { api } from "@/lib/api";
 import { ago, count, duration, exactTime } from "@/lib/format";
 import { Page } from "@/lib/page";
-import { isActive, StatusBadge } from "./status-badge";
+import { isActive, StatusBadge } from "@/lib/status-badge";
 
 const filters = [
   { value: "all", label: "All" },
@@ -233,7 +233,13 @@ function Rows({ rows, loading }: { rows: RehearsalSummary[]; loading: boolean })
               >
                 {r.name}
               </Link>
-              <div className="mt-0.5 text-xs text-subtle md:hidden">{ago(r.createdAt)}</div>
+              <div className="mt-0.5 text-xs text-subtle">
+                {r.project}
+                <span className="md:hidden">
+                  {r.project ? ", " : ""}
+                  {ago(r.createdAt)}
+                </span>
+              </div>
             </TableCell>
             <TableCell
               className={`text-right font-mono text-[13px] whitespace-nowrap ${(r.verdict && waitColors[r.verdict]) ?? "text-muted"}`}

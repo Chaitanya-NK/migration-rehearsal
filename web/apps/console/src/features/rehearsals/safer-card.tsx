@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { Card } from "@/lib/card";
 import { duration } from "@/lib/format";
 import { Notes } from "./notes";
-import { isActive } from "./status-badge";
+import { isActive } from "@/lib/status-badge";
 import { useSafer } from "./use-safer";
 
 type SaferCardProps = { original: Rehearsal; plan: SaferVersion; onCompare: () => void };

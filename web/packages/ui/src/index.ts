@@ -27,6 +27,7 @@ export { LoadingOverlay } from "./components/kinetic/loading-overlay";
 export { LogViewer, type LogLine } from "./components/kinetic/log-viewer";
 export { ProgressSteps, type ProgressStep } from "./components/kinetic/progress-steps";
 export { SearchInput } from "./components/kinetic/search-input";
+export { Select } from "./components/kinetic/select";
 export { Sidebar, SidebarItem, SidebarSection } from "./components/kinetic/sidebar";
 export { Bone } from "./components/kinetic/skeletons";
 export { Slider } from "./components/kinetic/slider";

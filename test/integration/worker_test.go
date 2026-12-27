@@ -220,7 +220,7 @@ func TestCancelStopsTheSandbox(t *testing.T) {
 	create := func() uuid.UUID {
 		t.Helper()
 		res, err := client.CreateRehearsalWithResponse(t.Context(), apiclient.NewRehearsal{
-			Name: "n", SchemaSql: "CREATE TABLE a (id int PRIMARY KEY)", MigrationSql: "SELECT pg_sleep(120)",
+			Name: "n", SchemaSql: ptr("CREATE TABLE a (id int PRIMARY KEY)"), MigrationSql: "SELECT pg_sleep(120)",
 		})
 		if err != nil || res.JSON201 == nil {
 			t.Fatalf("create: %v, %s", err, res.Body)
@@ -293,7 +293,7 @@ func TestRehearsalFromStartToFinish(t *testing.T) {
 	create := func(schema, migration string) uuid.UUID {
 		t.Helper()
 		res, err := client.CreateRehearsalWithResponse(t.Context(), apiclient.NewRehearsal{
-			Name: "n", SchemaSql: schema, MigrationSql: migration, Settings: &apiclient.RehearsalSettings{Rows: &rows, TwoSizes: &twoSizes},
+			Name: "n", SchemaSql: ptr(schema), MigrationSql: migration, Settings: &apiclient.RehearsalSettings{Rows: &rows, TwoSizes: &twoSizes},
 		})
 		if err != nil || res.JSON201 == nil {
 			t.Fatalf("create: %v, %s", err, res.Body)

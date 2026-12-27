@@ -8,16 +8,19 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/transport/httpapi/oas"
 )
 
 // CreateRehearsal implements POST /api/v1/rehearsals.
 func (s server) CreateRehearsal(ctx context.Context, req oas.CreateRehearsalRequestObject) (oas.CreateRehearsalResponseObject, error) {
-	r, err := s.deps.Rehearsals.Create(ctx, who(ctx), rehearsal.Spec{
-		Name: req.Body.Name, SchemaSQL: req.Body.SchemaSql, MigrationSQL: req.Body.MigrationSql,
-		Settings: fromSettings(req.Body.Settings),
-	})
+	request := app.Request{Name: req.Body.Name, MigrationSQL: req.Body.MigrationSql, Settings: changeSettings(req.Body.Settings)}
+	set(&request.SchemaSQL, req.Body.SchemaSql)
+	if req.Body.ProjectId != nil {
+		request.ProjectID = req.Body.ProjectId.String()
+	}
+	r, err := s.deps.Rehearsals.Create(ctx, who(ctx), request)
 	if err != nil {
 		return nil, err
 	}
@@ -70,6 +73,9 @@ func (s server) ListRehearsals(ctx context.Context, req oas.ListRehearsalsReques
 	if req.Params.Before != nil {
 		filter.Before = req.Params.Before.String()
 	}
+	if req.Params.Project != nil {
+		filter.Project = req.Params.Project.String()
+	}
 	if req.Params.Verdict != nil {
 		filter.Verdict = rehearsal.Verdict(*req.Params.Verdict)
 	}
@@ -84,6 +90,7 @@ func (s server) ListRehearsals(ctx context.Context, req oas.ListRehearsalsReques
 		out.Items = append(out.Items, oas.RehearsalSummary{
 			Id: uuid.MustParse(r.ID), Name: r.Name, Status: oas.RehearsalStatus(r.Status), Verdict: optional(oas.Verdict(r.Verdict)),
 			LongestWaitMs: r.LongestWaitMs, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
+			ProjectId: optionalID(r.ProjectID), Project: optional(r.Project),
 		})
 	}
 	if page.Next != "" {
@@ -151,19 +158,19 @@ func optionalID(id string) *uuid.UUID {
 	return &parsed
 }
 
-// fromSettings fills in the defaults for whatever the caller left out.
-func fromSettings(in *oas.RehearsalSettings) rehearsal.Settings {
-	out := rehearsal.DefaultSettings()
-	if in == nil {
-		return out
+// changeSettings returns a function that changes only what the caller has sent.
+func changeSettings(in *oas.RehearsalSettings) func(*rehearsal.Settings) {
+	return func(out *rehearsal.Settings) {
+		if in == nil {
+			return
+		}
+		set(&out.PostgresVersion, in.PostgresVersion)
+		set(&out.Rows, in.Rows)
+		set(&out.TrafficRate, in.TrafficRate)
+		set(&out.OneTransaction, in.OneTransaction)
+		set(&out.Safer, in.Safer)
+		set(&out.TwoSizes, in.TwoSizes)
 	}
-	set(&out.PostgresVersion, in.PostgresVersion)
-	set(&out.Rows, in.Rows)
-	set(&out.TrafficRate, in.TrafficRate)
-	set(&out.OneTransaction, in.OneTransaction)
-	set(&out.Safer, in.Safer)
-	set(&out.TwoSizes, in.TwoSizes)
-	return out
 }
 
 func set[T any](target, value *T) {
@@ -177,10 +184,15 @@ func toRehearsal(r rehearsal.Rehearsal) oas.Rehearsal {
 	return oas.Rehearsal{
 		Id: uuid.MustParse(r.ID), Name: r.Name, Status: oas.RehearsalStatus(r.Status), Verdict: optional(oas.Verdict(r.Verdict)),
 		Problem: optional(r.Problem), LongestWaitMs: r.LongestWaitMs, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
+		ProjectId: optionalID(r.ProjectID), Project: optional(r.Project),
 		SchemaSql: r.SchemaSQL, MigrationSql: r.MigrationSQL, SaferOf: optionalID(r.SaferOf), SaferId: optionalID(r.SaferID),
-		Settings: oas.RehearsalSettings{
-			PostgresVersion: &r.Settings.PostgresVersion, Rows: &r.Settings.Rows,
-			TrafficRate: &r.Settings.TrafficRate, OneTransaction: &r.Settings.OneTransaction, Safer: &r.Settings.Safer, TwoSizes: &r.Settings.TwoSizes,
-		},
+		Settings: toSettings(r.Settings),
+	}
+}
+
+func toSettings(s rehearsal.Settings) oas.RehearsalSettings {
+	return oas.RehearsalSettings{
+		PostgresVersion: &s.PostgresVersion, Rows: &s.Rows, TrafficRate: &s.TrafficRate,
+		OneTransaction: &s.OneTransaction, Safer: &s.Safer, TwoSizes: &s.TwoSizes,
 	}
 }
