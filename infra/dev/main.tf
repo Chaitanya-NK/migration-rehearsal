@@ -49,6 +49,18 @@ data "aws_iam_policy_document" "dev" {
   }
 
   statement {
+    sid       = "ListBackups"
+    actions   = ["s3:ListBucketVersions"]
+    resources = [aws_s3_bucket.backups.arn]
+  }
+
+  statement {
+    sid       = "AddAndReadBackups"
+    actions   = ["s3:PutObject", "s3:GetObjectVersion"]
+    resources = ["${aws_s3_bucket.backups.arn}/rehearsal.dump"]
+  }
+
+  statement {
     sid       = "SendEmail"
     actions   = ["ses:SendEmail"]
     resources = ["arn:aws:ses:${var.region}:${var.account_id}:identity/*"]

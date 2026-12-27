@@ -9,7 +9,7 @@ COMPOSE := docker compose -f deploy/compose/compose.dev.yaml
 # Runs a command with the secrets from AWS, if REHEARSAL_SECRET_ID is set.
 WITH_SECRETS = bin/secrets run --
 
-.PHONY: help setup dev stop reset logs generate fmt lint test test-go build build-go check schema dev-with-secrets bin-secrets aws-login secrets
+.PHONY: help setup dev stop reset logs generate fmt lint test test-go build build-go check schema dev-with-secrets bin-secrets aws-login secrets bin-backup backup backups restore
 
 help: ## Show this list
 	@grep -hE '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -49,6 +49,18 @@ aws-login: ## Sign in to your own AWS account, for the secrets
 
 secrets: bin-secrets ## Show the names of the secrets in AWS
 	@bin/secrets list
+
+bin-backup:
+	@go build -o bin/backup ./cmd/backup
+
+backup: bin-backup ## Save a copy of the local database in S3
+	@bin/backup create -- $(COMPOSE) exec -T postgres pg_dump -U rehearsal --format=custom --no-owner rehearsal
+
+backups: bin-backup ## Show the backups in S3
+	@bin/backup list
+
+restore: bin-backup ## Go back to a backup: make restore BACKUP=latest
+	@scripts/restore.sh "$(or $(BACKUP),latest)"
 
 generate: ## Rebuild code from the API contract and the SQL queries
 	$(TOOL) oapi-codegen -config api/server.codegen.yaml api/openapi.yaml
