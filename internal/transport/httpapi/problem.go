@@ -11,12 +11,13 @@ import (
 )
 
 var statusByKind = map[apperr.Kind]int{
-	apperr.KindInternal:    http.StatusInternalServerError,
-	apperr.KindInvalid:     http.StatusBadRequest,
-	apperr.KindNotFound:    http.StatusNotFound,
-	apperr.KindConflict:    http.StatusConflict,
-	apperr.KindForbidden:   http.StatusForbidden,
-	apperr.KindUnavailable: http.StatusServiceUnavailable,
+	apperr.KindInternal:     http.StatusInternalServerError,
+	apperr.KindInvalid:      http.StatusBadRequest,
+	apperr.KindNotFound:     http.StatusNotFound,
+	apperr.KindConflict:     http.StatusConflict,
+	apperr.KindForbidden:    http.StatusForbidden,
+	apperr.KindUnauthorized: http.StatusUnauthorized,
+	apperr.KindUnavailable:  http.StatusServiceUnavailable,
 }
 
 // writeProblem is the only place where an error becomes an HTTP response.

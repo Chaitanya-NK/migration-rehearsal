@@ -152,6 +152,27 @@ func (e RequestReportKind) Valid() bool {
 	}
 }
 
+// Defines values for Role.
+const (
+	Member Role = "member"
+	Owner  Role = "owner"
+	Viewer Role = "viewer"
+)
+
+// Valid indicates whether the value is a known member of the Role enum.
+func (e Role) Valid() bool {
+	switch e {
+	case Member:
+		return true
+	case Owner:
+		return true
+	case Viewer:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for StuckRequestsKind.
 const (
 	StuckRequestsKindRead  StuckRequestsKind = "read"
@@ -266,6 +287,13 @@ type LockReport struct {
 	Table string `json:"table"`
 }
 
+// Me defines model for Me.
+type Me struct {
+	Organization Organization `json:"organization"`
+	Role         Role         `json:"role"`
+	User         User         `json:"user"`
+}
+
 // NewRehearsal defines model for NewRehearsal.
 type NewRehearsal struct {
 	MigrationSql string `json:"migrationSql"`
@@ -285,6 +313,12 @@ type Note struct {
 	// Line In the original migration. 0 if it is about all of it.
 	Line int    `json:"line"`
 	Text string `json:"text"`
+}
+
+// Organization defines model for Organization.
+type Organization struct {
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
 }
 
 // Problem defines model for Problem.
@@ -444,6 +478,9 @@ type RequestReport struct {
 // RequestReportKind defines model for RequestReport.Kind.
 type RequestReportKind string
 
+// Role defines model for Role.
+type Role string
+
 // SaferVersion What we suggest to do instead. Missing if the migration is safe or does not work, and in old reports.
 type SaferVersion struct {
 	// Advice What only a person can solve
@@ -454,6 +491,14 @@ type SaferVersion struct {
 
 	// Sql The whole new file. Empty if we could not write a safer version.
 	Sql string `json:"sql"`
+}
+
+// SignInOptions defines model for SignInOptions.
+type SignInOptions struct {
+	Github bool `json:"github"`
+
+	// Local The account for development
+	Local bool `json:"local"`
 }
 
 // StatementReport defines model for StatementReport.
@@ -529,6 +574,15 @@ type Trouble struct {
 // TroubleKind defines model for Trouble.Kind.
 type TroubleKind string
 
+// User defines model for User.
+type User struct {
+	AvatarUrl *string            `json:"avatarUrl,omitempty"`
+	Email     *string            `json:"email,omitempty"`
+	Id        openapi_types.UUID `json:"id"`
+	Login     string             `json:"login"`
+	Name      string             `json:"name"`
+}
+
 // Verdict defines model for Verdict.
 type Verdict string
 
@@ -573,9 +627,21 @@ type CreateRehearsalJSONRequestBody = NewRehearsal
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetSignInOptions Say how people can sign in
+	// (GET /api/v1/auth)
+	GetSignInOptions(w http.ResponseWriter, r *http.Request)
+	// SignInLocally Sign in with the account for development
+	// (POST /api/v1/auth/local)
+	SignInLocally(w http.ResponseWriter, r *http.Request)
+	// SignOut End the session
+	// (POST /api/v1/auth/sign-out)
+	SignOut(w http.ResponseWriter, r *http.Request)
 	// GetHints Say what a migration may do, before anybody runs it
 	// (POST /api/v1/hints)
 	GetHints(w http.ResponseWriter, r *http.Request)
+	// GetMe Say who is signed in
+	// (GET /api/v1/me)
+	GetMe(w http.ResponseWriter, r *http.Request)
 	// GetRehearsalStats Sum up the last 30 days
 	// (GET /api/v1/rehearsal-stats)
 	GetRehearsalStats(w http.ResponseWriter, r *http.Request)
@@ -608,9 +674,33 @@ type ServerInterface interface {
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 type Unimplemented struct{}
 
+// GetSignInOptions Say how people can sign in
+// (GET /api/v1/auth)
+func (_ Unimplemented) GetSignInOptions(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SignInLocally Sign in with the account for development
+// (POST /api/v1/auth/local)
+func (_ Unimplemented) SignInLocally(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SignOut End the session
+// (POST /api/v1/auth/sign-out)
+func (_ Unimplemented) SignOut(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetHints Say what a migration may do, before anybody runs it
 // (POST /api/v1/hints)
 func (_ Unimplemented) GetHints(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetMe Say who is signed in
+// (GET /api/v1/me)
+func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -677,11 +767,67 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc func(http.Handler) http.Handler
 
+// GetSignInOptions operation middleware
+func (siw *ServerInterfaceWrapper) GetSignInOptions(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSignInOptions(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SignInLocally operation middleware
+func (siw *ServerInterfaceWrapper) SignInLocally(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SignInLocally(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SignOut operation middleware
+func (siw *ServerInterfaceWrapper) SignOut(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SignOut(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetHints operation middleware
 func (siw *ServerInterfaceWrapper) GetHints(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetHints(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMe operation middleware
+func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMe(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1077,6 +1223,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/api/v1/system", wrapper.GetSystemStatus)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/auth", wrapper.GetSignInOptions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/auth/local", wrapper.SignInLocally)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/auth/sign-out", wrapper.SignOut)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/me", wrapper.GetMe)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/hints", wrapper.GetHints)
 	})
 	r.Group(func(r chi.Router) {
@@ -1109,6 +1267,132 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 
 type ProblemApplicationProblemPlusJSONResponse Problem
 
+type GetSignInOptionsRequestObject struct {
+}
+
+type GetSignInOptionsResponseObject interface {
+	VisitGetSignInOptionsResponse(w http.ResponseWriter) error
+}
+
+type GetSignInOptions200JSONResponse SignInOptions
+
+func (response GetSignInOptions200JSONResponse) VisitGetSignInOptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSignInOptionsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetSignInOptionsdefaultApplicationProblemPlusJSONResponse) VisitGetSignInOptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignInLocallyRequestObject struct {
+}
+
+type SignInLocallyResponseObject interface {
+	VisitSignInLocallyResponse(w http.ResponseWriter) error
+}
+
+type SignInLocally204ResponseHeaders struct {
+	SetCookie string
+}
+
+type SignInLocally204Response struct {
+	Headers SignInLocally204ResponseHeaders
+}
+
+func (response SignInLocally204Response) VisitSignInLocallyResponse(w http.ResponseWriter) error {
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+		}
+		w.Header().Set("Set-Cookie", v)
+	}
+	w.WriteHeader(204)
+	return nil
+}
+
+type SignInLocallydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SignInLocallydefaultApplicationProblemPlusJSONResponse) VisitSignInLocallyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignOutRequestObject struct {
+}
+
+type SignOutResponseObject interface {
+	VisitSignOutResponse(w http.ResponseWriter) error
+}
+
+type SignOut204ResponseHeaders struct {
+	SetCookie string
+}
+
+type SignOut204Response struct {
+	Headers SignOut204ResponseHeaders
+}
+
+func (response SignOut204Response) VisitSignOutResponse(w http.ResponseWriter) error {
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+		}
+		w.Header().Set("Set-Cookie", v)
+	}
+	w.WriteHeader(204)
+	return nil
+}
+
+type SignOutdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SignOutdefaultApplicationProblemPlusJSONResponse) VisitSignOutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetHintsRequestObject struct {
 	Body *GetHintsJSONRequestBody
 }
@@ -1139,6 +1423,44 @@ type GetHintsdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response GetHintsdefaultApplicationProblemPlusJSONResponse) VisitGetHintsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMeRequestObject struct {
+}
+
+type GetMeResponseObject interface {
+	VisitGetMeResponse(w http.ResponseWriter) error
+}
+
+type GetMe200JSONResponse Me
+
+func (response GetMe200JSONResponse) VisitGetMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetMedefaultApplicationProblemPlusJSONResponse) VisitGetMeResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -1531,9 +1853,21 @@ func (response GetSystemStatusdefaultApplicationProblemPlusJSONResponse) VisitGe
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetSignInOptions Say how people can sign in
+	// (GET /api/v1/auth)
+	GetSignInOptions(ctx context.Context, request GetSignInOptionsRequestObject) (GetSignInOptionsResponseObject, error)
+	// SignInLocally Sign in with the account for development
+	// (POST /api/v1/auth/local)
+	SignInLocally(ctx context.Context, request SignInLocallyRequestObject) (SignInLocallyResponseObject, error)
+	// SignOut End the session
+	// (POST /api/v1/auth/sign-out)
+	SignOut(ctx context.Context, request SignOutRequestObject) (SignOutResponseObject, error)
 	// GetHints Say what a migration may do, before anybody runs it
 	// (POST /api/v1/hints)
 	GetHints(ctx context.Context, request GetHintsRequestObject) (GetHintsResponseObject, error)
+	// GetMe Say who is signed in
+	// (GET /api/v1/me)
+	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
 	// GetRehearsalStats Sum up the last 30 days
 	// (GET /api/v1/rehearsal-stats)
 	GetRehearsalStats(ctx context.Context, request GetRehearsalStatsRequestObject) (GetRehearsalStatsResponseObject, error)
@@ -1605,6 +1939,78 @@ type strictHandler struct {
 	options     StrictHTTPServerOptions
 }
 
+// GetSignInOptions operation middleware
+func (sh *strictHandler) GetSignInOptions(w http.ResponseWriter, r *http.Request) {
+	var request GetSignInOptionsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSignInOptions(ctx, request.(GetSignInOptionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSignInOptions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSignInOptionsResponseObject); ok {
+		if err := validResponse.VisitGetSignInOptionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SignInLocally operation middleware
+func (sh *strictHandler) SignInLocally(w http.ResponseWriter, r *http.Request) {
+	var request SignInLocallyRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SignInLocally(ctx, request.(SignInLocallyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SignInLocally")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SignInLocallyResponseObject); ok {
+		if err := validResponse.VisitSignInLocallyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SignOut operation middleware
+func (sh *strictHandler) SignOut(w http.ResponseWriter, r *http.Request) {
+	var request SignOutRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SignOut(ctx, request.(SignOutRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SignOut")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SignOutResponseObject); ok {
+		if err := validResponse.VisitSignOutResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetHints operation middleware
 func (sh *strictHandler) GetHints(w http.ResponseWriter, r *http.Request) {
 	var request GetHintsRequestObject
@@ -1629,6 +2035,30 @@ func (sh *strictHandler) GetHints(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetHintsResponseObject); ok {
 		if err := validResponse.VisitGetHintsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMe operation middleware
+func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
+	var request GetMeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetMe(ctx, request.(GetMeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMe")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMeResponseObject); ok {
+		if err := validResponse.VisitGetMeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

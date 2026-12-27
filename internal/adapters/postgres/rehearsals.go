@@ -22,17 +22,17 @@ func NewRehearsals(db dbgen.DBTX) Rehearsals { return Rehearsals{q: dbgen.New(db
 
 // Create saves a new rehearsal.
 func (s Rehearsals) Create(ctx context.Context, r rehearsal.Rehearsal) error {
-	id, err := uuid.Parse(r.ID)
+	id, orgID, err := parseIDs(r.OrgID, r.ID)
 	if err != nil {
-		return fmt.Errorf("read rehearsal ID: %w", err)
+		return err
 	}
-	var saferOf *uuid.UUID
-	if r.SaferOf != "" {
-		original, err := uuid.Parse(r.SaferOf)
-		if err != nil {
-			return fmt.Errorf("read the ID of the original: %w", err)
-		}
-		saferOf = &original
+	saferOf, err := optionalID(r.SaferOf)
+	if err != nil {
+		return err
+	}
+	createdBy, err := optionalID(r.CreatedBy)
+	if err != nil {
+		return err
 	}
 	err = s.q.CreateRehearsal(ctx, dbgen.CreateRehearsalParams{
 		ID: id, Name: r.Name, Status: string(r.Status), SchemaSql: r.SchemaSQL, MigrationSql: r.MigrationSQL,
@@ -40,6 +40,7 @@ func (s Rehearsals) Create(ctx context.Context, r rehearsal.Rehearsal) error {
 		TrafficRate:     int32(r.Settings.TrafficRate),     //nolint:gosec // validated, so it is small
 		TableRows:       r.Settings.Rows, OneTransaction: r.Settings.OneTransaction, CreatedAt: r.CreatedAt,
 		Safer: r.Settings.Safer, SaferOf: saferOf, TwoSizes: r.Settings.TwoSizes,
+		OrgID: orgID, CreatedBy: createdBy,
 	})
 	if err != nil {
 		return fmt.Errorf("save rehearsal: %w", err)
@@ -48,12 +49,12 @@ func (s Rehearsals) Create(ctx context.Context, r rehearsal.Rehearsal) error {
 }
 
 // Get returns one rehearsal, or nil when there is none.
-func (s Rehearsals) Get(ctx context.Context, id string) (*rehearsal.Rehearsal, error) {
-	key, err := uuid.Parse(id)
+func (s Rehearsals) Get(ctx context.Context, orgID, id string) (*rehearsal.Rehearsal, error) {
+	key, org, err := parseIDs(orgID, id)
 	if err != nil {
-		return nil, fmt.Errorf("read rehearsal ID: %w", err)
+		return nil, err
 	}
-	row, err := s.q.GetRehearsal(ctx, key)
+	row, err := s.q.GetRehearsal(ctx, dbgen.GetRehearsalParams{ID: key, OrgID: org})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil //nolint:nilnil // documented on the port
 	}
@@ -68,16 +69,19 @@ func (s Rehearsals) Get(ctx context.Context, id string) (*rehearsal.Rehearsal, e
 }
 
 // List returns the newest rehearsals that match, without their SQL.
-func (s Rehearsals) List(ctx context.Context, filter rehearsal.Filter, limit int) ([]rehearsal.Rehearsal, error) {
+func (s Rehearsals) List(ctx context.Context, orgID string, filter rehearsal.Filter, limit int) ([]rehearsal.Rehearsal, error) {
+	org, err := uuid.Parse(orgID)
+	if err != nil {
+		return nil, fmt.Errorf("read organization ID: %w", err)
+	}
 	key := uuid.Max
 	if filter.Before != "" {
-		var err error
 		if key, err = uuid.Parse(filter.Before); err != nil {
 			return nil, fmt.Errorf("read rehearsal ID: %w", err)
 		}
 	}
 	rows, err := s.q.ListRehearsals(ctx, dbgen.ListRehearsalsParams{
-		Before: key, Verdict: string(filter.Verdict), Search: filter.Search,
+		OrgID: org, Before: key, Verdict: string(filter.Verdict), Search: filter.Search,
 		PageSize: int32(limit), //nolint:gosec // the use case keeps it small
 	})
 	if err != nil {
@@ -95,12 +99,16 @@ func (s Rehearsals) List(ctx context.Context, filter rehearsal.Filter, limit int
 }
 
 // Stats sums up a number of days.
-func (s Rehearsals) Stats(ctx context.Context, since time.Time, days int) (rehearsal.Stats, error) {
-	row, err := s.q.GetStats(ctx, since)
+func (s Rehearsals) Stats(ctx context.Context, orgID string, since time.Time, days int) (rehearsal.Stats, error) {
+	org, err := uuid.Parse(orgID)
+	if err != nil {
+		return rehearsal.Stats{}, fmt.Errorf("read organization ID: %w", err)
+	}
+	row, err := s.q.GetStats(ctx, dbgen.GetStatsParams{OrgID: org, Since: since})
 	if err != nil {
 		return rehearsal.Stats{}, fmt.Errorf("read stats: %w", err)
 	}
-	perDay, err := s.q.CountPerDay(ctx, dbgen.CountPerDayParams{Since: since, Days: int32(days)}) //nolint:gosec // a small constant
+	perDay, err := s.q.CountPerDay(ctx, dbgen.CountPerDayParams{OrgID: org, Since: since, Days: int32(days)}) //nolint:gosec // a small constant
 	if err != nil {
 		return rehearsal.Stats{}, fmt.Errorf("count rehearsals per day: %w", err)
 	}
@@ -115,12 +123,12 @@ func (s Rehearsals) Stats(ctx context.Context, since time.Time, days int) (rehea
 }
 
 // Cancel ends a rehearsal that has a job, and reports whether it had one.
-func (s Rehearsals) Cancel(ctx context.Context, id string) (bool, error) {
-	key, err := uuid.Parse(id)
+func (s Rehearsals) Cancel(ctx context.Context, orgID, id string) (bool, error) {
+	key, org, err := parseIDs(orgID, id)
 	if err != nil {
-		return false, fmt.Errorf("read rehearsal ID: %w", err)
+		return false, err
 	}
-	n, err := s.q.CancelRehearsal(ctx, key)
+	n, err := s.q.CancelRehearsal(ctx, dbgen.CancelRehearsalParams{ID: key, OrgID: org})
 	if err != nil {
 		return false, fmt.Errorf("cancel rehearsal: %w", err)
 	}
@@ -128,12 +136,12 @@ func (s Rehearsals) Cancel(ctx context.Context, id string) (bool, error) {
 }
 
 // Report returns the report of a rehearsal, or nil when there is none.
-func (s Rehearsals) Report(ctx context.Context, id string) (*rehearsal.Report, error) {
-	key, err := uuid.Parse(id)
+func (s Rehearsals) Report(ctx context.Context, orgID, id string) (*rehearsal.Report, error) {
+	key, org, err := parseIDs(orgID, id)
 	if err != nil {
-		return nil, fmt.Errorf("read rehearsal ID: %w", err)
+		return nil, err
 	}
-	document, err := s.q.GetReport(ctx, key)
+	document, err := s.q.GetReport(ctx, dbgen.GetReportParams{ID: key, OrgID: org})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil //nolint:nilnil // documented on the port
 	}
@@ -148,12 +156,12 @@ func (s Rehearsals) Report(ctx context.Context, id string) (*rehearsal.Report, e
 }
 
 // Status returns only the status, or nothing when there is no such rehearsal.
-func (s Rehearsals) Status(ctx context.Context, id string) (rehearsal.Status, error) {
-	key, err := uuid.Parse(id)
+func (s Rehearsals) Status(ctx context.Context, orgID, id string) (rehearsal.Status, error) {
+	key, org, err := parseIDs(orgID, id)
 	if err != nil {
-		return "", fmt.Errorf("read rehearsal ID: %w", err)
+		return "", err
 	}
-	status, err := s.q.GetRehearsalStatus(ctx, key)
+	status, err := s.q.GetRehearsalStatus(ctx, dbgen.GetRehearsalStatusParams{ID: key, OrgID: org})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -187,13 +195,9 @@ func (s Rehearsals) Events(ctx context.Context, id string, after int64) ([]rehea
 }
 
 func toRehearsal(row dbgen.Rehearsal) rehearsal.Rehearsal {
-	saferOf := ""
-	if row.SaferOf != nil {
-		saferOf = row.SaferOf.String()
-	}
 	return rehearsal.Rehearsal{
-		SaferOf: saferOf,
-		ID:      row.ID.String(), Status: rehearsal.Status(row.Status), Verdict: rehearsal.Verdict(row.Verdict), Problem: row.Problem,
+		OrgID: row.OrgID.String(), CreatedBy: idText(row.CreatedBy), SaferOf: idText(row.SaferOf),
+		ID: row.ID.String(), Status: rehearsal.Status(row.Status), Verdict: rehearsal.Verdict(row.Verdict), Problem: row.Problem,
 		LongestWaitMs: row.LongestWaitMs, CreatedAt: row.CreatedAt.UTC(), StartedAt: utc(row.StartedAt), FinishedAt: utc(row.FinishedAt),
 		Spec: rehearsal.Spec{
 			Name: row.Name, SchemaSQL: row.SchemaSql, MigrationSQL: row.MigrationSql,
@@ -211,4 +215,32 @@ func utc(t *time.Time) *time.Time {
 	}
 	u := t.UTC()
 	return &u
+}
+
+func parseIDs(orgID, id string) (key, org uuid.UUID, err error) {
+	if key, err = uuid.Parse(id); err != nil {
+		return key, org, fmt.Errorf("read rehearsal ID: %w", err)
+	}
+	if org, err = uuid.Parse(orgID); err != nil {
+		return key, org, fmt.Errorf("read organization ID: %w", err)
+	}
+	return key, org, nil
+}
+
+func optionalID(id string) (*uuid.UUID, error) {
+	if id == "" {
+		return nil, nil //nolint:nilnil // nil is how the database says "none"
+	}
+	key, err := uuid.Parse(id)
+	if err != nil {
+		return nil, fmt.Errorf("read ID: %w", err)
+	}
+	return &key, nil
+}
+
+func idText(id *uuid.UUID) string {
+	if id == nil {
+		return ""
+	}
+	return id.String()
 }

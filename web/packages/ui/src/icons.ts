@@ -3,6 +3,8 @@ export {
   CpuIcon,
   DatabaseIcon,
   FileCodeIcon,
+  GitBranchIcon,
+  LogOutIcon,
   MenuIcon,
   PlayCircleIcon,
   PlayIcon,

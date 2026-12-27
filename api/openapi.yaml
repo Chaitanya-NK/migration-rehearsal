@@ -19,6 +19,60 @@ paths:
               schema: { $ref: "#/components/schemas/SystemStatus" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/v1/auth:
+    get:
+      operationId: getSignInOptions
+      summary: Say how people can sign in
+      description: |
+        With GitHub, send the browser to /api/v1/auth/github?next=/path. It comes back signed in, with a cookie.
+        Every operation needs that cookie, except this one, getSystemStatus, signInLocally and signOut.
+      tags: [accounts]
+      responses:
+        "200":
+          description: The ways that work here
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SignInOptions" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/auth/local:
+    post:
+      operationId: signInLocally
+      summary: Sign in with the account for development
+      tags: [accounts]
+      responses:
+        "204":
+          description: Signed in
+          headers:
+            Set-Cookie: { required: true, schema: { type: string } }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/auth/sign-out:
+    post:
+      operationId: signOut
+      summary: End the session
+      description: Safe to repeat
+      tags: [accounts]
+      responses:
+        "204":
+          description: Signed out
+          headers:
+            Set-Cookie: { required: true, schema: { type: string } }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/me:
+    get:
+      operationId: getMe
+      summary: Say who is signed in
+      tags: [accounts]
+      responses:
+        "200":
+          description: The user, with the organization they work in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/v1/hints:
     post:
       operationId: getHints
@@ -221,6 +275,37 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
   schemas:
+    SignInOptions:
+      type: object
+      required: [github, local]
+      properties:
+        github: { type: boolean }
+        local: { type: boolean, description: The account for development }
+    Me:
+      type: object
+      required: [user, organization, role]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        organization: { $ref: "#/components/schemas/Organization" }
+        role: { $ref: "#/components/schemas/Role" }
+    User:
+      type: object
+      required: [id, name, login]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        login: { type: string }
+        email: { type: string }
+        avatarUrl: { type: string }
+    Organization:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+    Role:
+      type: string
+      enum: [owner, member, viewer]
     ComponentState:
       type: string
       enum: [up, degraded, down]

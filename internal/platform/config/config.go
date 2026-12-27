@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/caarlos0/env/v11"
@@ -25,7 +26,22 @@ type API struct {
 	Addr             string        `env:"API_ADDR" envDefault:":8080"`
 	ShutdownTimeout  time.Duration `env:"SHUTDOWN_TIMEOUT" envDefault:"15s"`
 	WorkerStaleAfter time.Duration `env:"WORKER_STALE_AFTER" envDefault:"20s"`
+	// PublicURL is the address that people type into their browser.
+	PublicURL          string   `env:"PUBLIC_URL" envDefault:"http://localhost:5173"`
+	GitHubClientID     string   `env:"GITHUB_CLIENT_ID"`
+	GitHubClientSecret string   `env:"GITHUB_CLIENT_SECRET,unset"`
+	SignInAllowed      []string `env:"SIGN_IN_ALLOWED"` // GitHub logins, or "*" for everybody
 }
+
+// HasGitHub reports whether people can sign in with GitHub.
+func (c API) HasGitHub() bool { return c.GitHubClientID != "" }
+
+// LocalAccount reports whether the account for development exists. It has no
+// password, so it must never exist on a server that others can reach.
+func (c API) LocalAccount() bool { return c.Environment == "development" }
+
+// Secure reports whether the site uses HTTPS.
+func (c API) Secure() bool { return strings.HasPrefix(c.PublicURL, "https://") }
 
 // Worker holds the settings for cmd/worker.
 type Worker struct {
@@ -69,9 +85,33 @@ func (c Common) validate() error {
 func (c API) validate() error {
 	return errors.Join(
 		c.Common.validate(),
+		c.validateSignIn(),
 		positive("SHUTDOWN_TIMEOUT", c.ShutdownTimeout),
 		positive("WORKER_STALE_AFTER", c.WorkerStaleAfter),
 	)
+}
+
+func (c API) validateSignIn() error {
+	var errs []error
+	u, err := url.Parse(c.PublicURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || (u.Path != "" && u.Path != "/") {
+		errs = append(errs, errors.New("PUBLIC_URL must look like https://rehearsal.example.com"))
+	}
+	if (c.GitHubClientID == "") != (c.GitHubClientSecret == "") {
+		errs = append(errs, errors.New("set both GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET, or neither"))
+	}
+	if c.Environment == "production" {
+		if !c.HasGitHub() {
+			errs = append(errs, errors.New("GITHUB_CLIENT_ID must be set in production, or nobody can sign in"))
+		}
+		if !c.Secure() {
+			errs = append(errs, errors.New("PUBLIC_URL must start with https:// in production"))
+		}
+	}
+	if c.HasGitHub() && len(c.SignInAllowed) == 0 {
+		errs = append(errs, errors.New("SIGN_IN_ALLOWED must list the GitHub logins that may sign in"))
+	}
+	return errors.Join(errs...)
 }
 
 func (c Worker) validate() error {

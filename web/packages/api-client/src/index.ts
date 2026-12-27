@@ -6,6 +6,7 @@ export type SystemComponent = components["schemas"]["SystemComponent"];
 export type ComponentState = components["schemas"]["ComponentState"];
 export type Growth = components["schemas"]["Growth"];
 export type Hint = components["schemas"]["Hint"];
+export type Me = components["schemas"]["Me"];
 export type NewRehearsal = components["schemas"]["NewRehearsal"];
 export type Rehearsal = components["schemas"]["Rehearsal"];
 export type RehearsalEvent = components["schemas"]["RehearsalEvent"];
@@ -15,6 +16,7 @@ export type RehearsalStats = components["schemas"]["RehearsalStats"];
 export type RehearsalStatus = components["schemas"]["RehearsalStatus"];
 export type RehearsalSummary = components["schemas"]["RehearsalSummary"];
 export type Report = components["schemas"]["Report"];
+export type SignInOptions = components["schemas"]["SignInOptions"];
 export type SaferVersion = components["schemas"]["SaferVersion"];
 export type Verdict = components["schemas"]["Verdict"];
 export type RehearsalQuery = NonNullable<paths["/api/v1/rehearsals"]["get"]["parameters"]["query"]>;
@@ -38,6 +40,11 @@ function unwrap<T>({ data, error, response }: Result<T>): T {
   if (response.ok && data !== undefined) return data;
   const isProblem = typeof error === "object" && error !== null && "code" in error;
   throw new ApiError(response.status, isProblem ? (error as Problem) : undefined);
+}
+
+/** For answers without a body. */
+function check({ error, response }: Result<unknown>): void {
+  if (!response.ok) unwrap({ error, response });
 }
 
 export type Watcher = {
@@ -78,6 +85,11 @@ function watch(address: string, { onEvent, onEnd, onConnection }: Watcher): () =
 export function createApiClient(options: ClientOptions = {}) {
   const http = createClient<paths>(options);
   return {
+    me: async (signal?: AbortSignal) => unwrap<Me>(await http.GET("/api/v1/me", { signal })),
+    signInOptions: async (signal?: AbortSignal) =>
+      unwrap<SignInOptions>(await http.GET("/api/v1/auth", { signal })),
+    signInLocally: async () => check(await http.POST("/api/v1/auth/local")),
+    signOut: async () => check(await http.POST("/api/v1/auth/sign-out")),
     systemStatus: async (signal?: AbortSignal) =>
       unwrap<SystemStatus>(await http.GET("/api/v1/system", { signal })),
     hints: async (migrationSql: string, oneTransaction: boolean, signal?: AbortSignal) =>

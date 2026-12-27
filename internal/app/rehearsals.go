@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/account"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/apperr"
 )
@@ -36,7 +37,10 @@ func (s Rehearsals) Hints(migration string, oneTransaction bool) []rehearsal.Hin
 }
 
 // Create saves a new rehearsal, which then waits for a worker.
-func (s Rehearsals) Create(ctx context.Context, spec rehearsal.Spec) (rehearsal.Rehearsal, error) {
+func (s Rehearsals) Create(ctx context.Context, who account.Identity, spec rehearsal.Spec) (rehearsal.Rehearsal, error) {
+	if !who.CanRun() {
+		return rehearsal.Rehearsal{}, errOnlyLooking()
+	}
 	spec.Name = strings.TrimSpace(spec.Name)
 	if err := spec.Validate(); err != nil {
 		return rehearsal.Rehearsal{}, apperr.Wrap(err, apperr.KindInvalid, "invalid_rehearsal", err.Error())
@@ -44,7 +48,9 @@ func (s Rehearsals) Create(ctx context.Context, spec rehearsal.Spec) (rehearsal.
 	if err := s.CheckSQL(spec.MigrationSQL); err != nil {
 		return rehearsal.Rehearsal{}, apperr.Wrap(err, apperr.KindInvalid, "invalid_migration", "The migration cannot be read: "+err.Error())
 	}
-	r := rehearsal.Rehearsal{Spec: spec, ID: s.NewID(), Status: rehearsal.Queued, CreatedAt: s.Now().UTC()}
+	r := rehearsal.Rehearsal{
+		Spec: spec, ID: s.NewID(), OrgID: who.Organization.ID, CreatedBy: who.User.ID, Status: rehearsal.Queued, CreatedAt: s.Now().UTC(),
+	}
 	if err := s.Store.Create(ctx, r); err != nil {
 		return rehearsal.Rehearsal{}, err
 	}
@@ -52,8 +58,8 @@ func (s Rehearsals) Create(ctx context.Context, spec rehearsal.Spec) (rehearsal.
 }
 
 // Get returns one rehearsal.
-func (s Rehearsals) Get(ctx context.Context, id string) (rehearsal.Rehearsal, error) {
-	r, err := s.Store.Get(ctx, id)
+func (s Rehearsals) Get(ctx context.Context, who account.Identity, id string) (rehearsal.Rehearsal, error) {
+	r, err := s.Store.Get(ctx, who.Organization.ID, id)
 	if err != nil {
 		return rehearsal.Rehearsal{}, err
 	}
@@ -64,12 +70,15 @@ func (s Rehearsals) Get(ctx context.Context, id string) (rehearsal.Rehearsal, er
 }
 
 // Cancel stops a rehearsal that waits or runs. Cancelling twice is harmless.
-func (s Rehearsals) Cancel(ctx context.Context, id string) (rehearsal.Rehearsal, error) {
-	cancelled, err := s.Store.Cancel(ctx, id)
+func (s Rehearsals) Cancel(ctx context.Context, who account.Identity, id string) (rehearsal.Rehearsal, error) {
+	if !who.CanRun() {
+		return rehearsal.Rehearsal{}, errOnlyLooking()
+	}
+	cancelled, err := s.Store.Cancel(ctx, who.Organization.ID, id)
 	if err != nil {
 		return rehearsal.Rehearsal{}, err
 	}
-	r, err := s.Get(ctx, id)
+	r, err := s.Get(ctx, who, id)
 	if err != nil {
 		return rehearsal.Rehearsal{}, err
 	}
@@ -81,13 +90,16 @@ func (s Rehearsals) Cancel(ctx context.Context, id string) (rehearsal.Rehearsal,
 
 // CreateSafer rehearses the safer version of a rehearsal. Doing it twice is
 // harmless, but one that failed or was cancelled gets another chance.
-func (s Rehearsals) CreateSafer(ctx context.Context, id string) (rehearsal.Rehearsal, error) {
-	original, err := s.Get(ctx, id)
+func (s Rehearsals) CreateSafer(ctx context.Context, who account.Identity, id string) (rehearsal.Rehearsal, error) {
+	if !who.CanRun() {
+		return rehearsal.Rehearsal{}, errOnlyLooking()
+	}
+	original, err := s.Get(ctx, who, id)
 	if err != nil {
 		return rehearsal.Rehearsal{}, err
 	}
 	if original.SaferID != "" {
-		existing, err := s.Get(ctx, original.SaferID)
+		existing, err := s.Get(ctx, who, original.SaferID)
 		if err != nil {
 			return rehearsal.Rehearsal{}, err
 		}
@@ -95,7 +107,7 @@ func (s Rehearsals) CreateSafer(ctx context.Context, id string) (rehearsal.Rehea
 			return existing, nil
 		}
 	}
-	report, err := s.Report(ctx, id)
+	report, err := s.Report(ctx, who, id)
 	if err != nil {
 		return rehearsal.Rehearsal{}, err
 	}
@@ -103,6 +115,7 @@ func (s Rehearsals) CreateSafer(ctx context.Context, id string) (rehearsal.Rehea
 	if safer == nil {
 		return rehearsal.Rehearsal{}, apperr.New(apperr.KindConflict, "no_safer_version", "There is no safer version of this migration.")
 	}
+	safer.CreatedBy = who.User.ID
 	if err := s.Store.Create(ctx, *safer); err != nil {
 		return rehearsal.Rehearsal{}, err
 	}
@@ -113,9 +126,9 @@ func (s Rehearsals) CreateSafer(ctx context.Context, id string) (rehearsal.Rehea
 const statsDays = 30
 
 // Stats sums up the last 30 days, including today.
-func (s Rehearsals) Stats(ctx context.Context) (rehearsal.Stats, error) {
+func (s Rehearsals) Stats(ctx context.Context, who account.Identity) (rehearsal.Stats, error) {
 	today := s.Now().UTC().Truncate(24 * time.Hour)
-	return s.Store.Stats(ctx, today.AddDate(0, 0, 1-statsDays), statsDays)
+	return s.Store.Stats(ctx, who.Organization.ID, today.AddDate(0, 0, 1-statsDays), statsDays)
 }
 
 // Page is a part of a long list. Next is empty on the last page.
@@ -125,13 +138,13 @@ type Page struct {
 }
 
 // List returns the newest rehearsals that match.
-func (s Rehearsals) List(ctx context.Context, filter rehearsal.Filter, limit int) (Page, error) {
+func (s Rehearsals) List(ctx context.Context, who account.Identity, filter rehearsal.Filter, limit int) (Page, error) {
 	if limit < 1 {
 		limit = defaultPage
 	}
 	limit = min(limit, maxPage)
 	// Ask for one more than we need, to learn whether there is a next page.
-	items, err := s.Store.List(ctx, filter, limit+1)
+	items, err := s.Store.List(ctx, who.Organization.ID, filter, limit+1)
 	if err != nil {
 		return Page{}, err
 	}
@@ -142,8 +155,8 @@ func (s Rehearsals) List(ctx context.Context, filter rehearsal.Filter, limit int
 }
 
 // Report returns the report of a finished rehearsal.
-func (s Rehearsals) Report(ctx context.Context, id string) (rehearsal.Report, error) {
-	r, err := s.Store.Report(ctx, id)
+func (s Rehearsals) Report(ctx context.Context, who account.Identity, id string) (rehearsal.Report, error) {
+	r, err := s.Store.Report(ctx, who.Organization.ID, id)
 	if err != nil {
 		return rehearsal.Report{}, err
 	}
@@ -159,10 +172,12 @@ const watchEvery = 500 * time.Millisecond
 // Watch sends every event with an ID above after, and goes on until the rehearsal
 // is over. It then returns the final status. It calls send at least once per
 // look, with no events if nothing is new, so the caller can show signs of life.
-func (s Rehearsals) Watch(ctx context.Context, id string, after int64, send func([]rehearsal.Event) error) (rehearsal.Status, error) {
+func (s Rehearsals) Watch(
+	ctx context.Context, who account.Identity, id string, after int64, send func([]rehearsal.Event) error,
+) (rehearsal.Status, error) {
 	for {
 		// Read the status first. If it says that all is over, no event can follow.
-		status, err := s.Store.Status(ctx, id)
+		status, err := s.Store.Status(ctx, who.Organization.ID, id)
 		if err != nil {
 			return "", err
 		}
@@ -188,6 +203,10 @@ func (s Rehearsals) Watch(ctx context.Context, id string, after int64, send func
 		case <-time.After(watchEvery):
 		}
 	}
+}
+
+func errOnlyLooking() error {
+	return apperr.New(apperr.KindForbidden, "viewer", "You can look at rehearsals, but not start or stop them.")
 }
 
 func errNotFound() error {

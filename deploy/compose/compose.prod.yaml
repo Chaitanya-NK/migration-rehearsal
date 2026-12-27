@@ -34,6 +34,10 @@ services:
     environment:
       DATABASE_URL: "${DATABASE_URL:?set DATABASE_URL}"
       APP_ENV: production
+      PUBLIC_URL: "https://${SITE_ADDRESS:?set SITE_ADDRESS}"
+      GITHUB_CLIENT_ID: "${GITHUB_CLIENT_ID:?set GITHUB_CLIENT_ID}"
+      GITHUB_CLIENT_SECRET: "${GITHUB_CLIENT_SECRET:?set GITHUB_CLIENT_SECRET}"
+      SIGN_IN_ALLOWED: "${SIGN_IN_ALLOWED:?set SIGN_IN_ALLOWED}"
     depends_on: { migrate: { condition: service_completed_successfully } }
 
   worker:

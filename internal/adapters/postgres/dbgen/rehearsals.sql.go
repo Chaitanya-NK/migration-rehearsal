@@ -16,7 +16,7 @@ const countPerDay = `-- name: CountPerDay :many
 SELECT count(r.id)::int AS rehearsals
 FROM generate_series(0, $1::int - 1) AS day
 LEFT JOIN rehearsals r ON r.created_at >= $2::timestamptz + day * interval '1 day'
-    AND r.created_at < $2::timestamptz + (day + 1) * interval '1 day' AND r.safer_of IS NULL
+    AND r.created_at < $2::timestamptz + (day + 1) * interval '1 day' AND r.safer_of IS NULL AND r.org_id = $3
 GROUP BY day
 ORDER BY day
 `
@@ -24,11 +24,12 @@ ORDER BY day
 type CountPerDayParams struct {
 	Days  int32
 	Since time.Time
+	OrgID uuid.UUID
 }
 
 // One row for each day, also for the days without any. The last one is today.
 func (q *Queries) CountPerDay(ctx context.Context, arg CountPerDayParams) ([]int32, error) {
-	rows, err := q.db.Query(ctx, countPerDay, arg.Days, arg.Since)
+	rows, err := q.db.Query(ctx, countPerDay, arg.Days, arg.Since, arg.OrgID)
 	if err != nil {
 		return nil, err
 	}
@@ -51,8 +52,8 @@ const createRehearsal = `-- name: CreateRehearsal :exec
 WITH created AS (
     INSERT INTO rehearsals (
         id, name, status, schema_sql, migration_sql, postgres_version, table_rows, traffic_rate, one_transaction, created_at,
-        safer, safer_of, two_sizes
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        safer, safer_of, two_sizes, org_id, created_by
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
     RETURNING id
 )
 INSERT INTO rehearsal_jobs (rehearsal_id) SELECT id FROM created
@@ -72,8 +73,11 @@ type CreateRehearsalParams struct {
 	Safer           bool
 	SaferOf         *uuid.UUID
 	TwoSizes        bool
+	OrgID           uuid.UUID
+	CreatedBy       *uuid.UUID
 }
 
+// Every query that a person can reach takes an organization.
 // One statement saves the rehearsal and its job, so there is never one without the other.
 func (q *Queries) CreateRehearsal(ctx context.Context, arg CreateRehearsalParams) error {
 	_, err := q.db.Exec(ctx, createRehearsal,
@@ -90,17 +94,24 @@ func (q *Queries) CreateRehearsal(ctx context.Context, arg CreateRehearsalParams
 		arg.Safer,
 		arg.SaferOf,
 		arg.TwoSizes,
+		arg.OrgID,
+		arg.CreatedBy,
 	)
 	return err
 }
 
 const getRehearsal = `-- name: GetRehearsal :one
-SELECT r.id, r.name, r.status, r.schema_sql, r.migration_sql, r.postgres_version, r.table_rows, r.traffic_rate, r.one_transaction, r.created_at, r.started_at, r.finished_at, r.verdict, r.problem, r.longest_wait_ms, r.safer, r.safer_of, r.two_sizes, coalesce(
+SELECT r.id, r.name, r.status, r.schema_sql, r.migration_sql, r.postgres_version, r.table_rows, r.traffic_rate, r.one_transaction, r.created_at, r.started_at, r.finished_at, r.verdict, r.problem, r.longest_wait_ms, r.safer, r.safer_of, r.two_sizes, r.org_id, r.created_by, coalesce(
     (SELECT s.id FROM rehearsals s WHERE s.safer_of = r.id ORDER BY s.id DESC LIMIT 1),
     '00000000-0000-0000-0000-000000000000'
 )::uuid AS safer_id
-FROM rehearsals r WHERE r.id = $1
+FROM rehearsals r WHERE r.id = $1 AND r.org_id = $2
 `
+
+type GetRehearsalParams struct {
+	ID    uuid.UUID
+	OrgID uuid.UUID
+}
 
 type GetRehearsalRow struct {
 	Rehearsal Rehearsal
@@ -108,8 +119,8 @@ type GetRehearsalRow struct {
 }
 
 // The latest safer version counts. An ID of zeros means that there is none.
-func (q *Queries) GetRehearsal(ctx context.Context, id uuid.UUID) (GetRehearsalRow, error) {
-	row := q.db.QueryRow(ctx, getRehearsal, id)
+func (q *Queries) GetRehearsal(ctx context.Context, arg GetRehearsalParams) (GetRehearsalRow, error) {
+	row := q.db.QueryRow(ctx, getRehearsal, arg.ID, arg.OrgID)
 	var i GetRehearsalRow
 	err := row.Scan(
 		&i.Rehearsal.ID,
@@ -130,17 +141,25 @@ func (q *Queries) GetRehearsal(ctx context.Context, id uuid.UUID) (GetRehearsalR
 		&i.Rehearsal.Safer,
 		&i.Rehearsal.SaferOf,
 		&i.Rehearsal.TwoSizes,
+		&i.Rehearsal.OrgID,
+		&i.Rehearsal.CreatedBy,
 		&i.SaferID,
 	)
 	return i, err
 }
 
 const getReport = `-- name: GetReport :one
-SELECT report FROM rehearsal_reports WHERE rehearsal_id = $1
+SELECT p.report FROM rehearsal_reports p JOIN rehearsals r ON r.id = p.rehearsal_id
+WHERE r.id = $1 AND r.org_id = $2
 `
 
-func (q *Queries) GetReport(ctx context.Context, rehearsalID uuid.UUID) ([]byte, error) {
-	row := q.db.QueryRow(ctx, getReport, rehearsalID)
+type GetReportParams struct {
+	ID    uuid.UUID
+	OrgID uuid.UUID
+}
+
+func (q *Queries) GetReport(ctx context.Context, arg GetReportParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getReport, arg.ID, arg.OrgID)
 	var report []byte
 	err := row.Scan(&report)
 	return report, err
@@ -154,8 +173,13 @@ SELECT count(*) AS total,
        coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM finished_at - started_at))
            FILTER (WHERE status = 'finished'), 0)::float8 AS median_seconds
 FROM rehearsals
-WHERE created_at >= $1 AND safer_of IS NULL
+WHERE org_id = $1 AND created_at >= $2 AND safer_of IS NULL
 `
+
+type GetStatsParams struct {
+	OrgID uuid.UUID
+	Since time.Time
+}
 
 type GetStatsRow struct {
 	Total           int64
@@ -165,8 +189,8 @@ type GetStatsRow struct {
 	MedianSeconds   float64
 }
 
-func (q *Queries) GetStats(ctx context.Context, since time.Time) (GetStatsRow, error) {
-	row := q.db.QueryRow(ctx, getStats, since)
+func (q *Queries) GetStats(ctx context.Context, arg GetStatsParams) (GetStatsRow, error) {
+	row := q.db.QueryRow(ctx, getStats, arg.OrgID, arg.Since)
 	var i GetStatsRow
 	err := row.Scan(
 		&i.Total,
@@ -181,14 +205,15 @@ func (q *Queries) GetStats(ctx context.Context, since time.Time) (GetStatsRow, e
 const listRehearsals = `-- name: ListRehearsals :many
 SELECT id, name, status, verdict, longest_wait_ms, created_at, started_at, finished_at
 FROM rehearsals
-WHERE id < $1 AND safer_of IS NULL
-  AND ($2::text = '' OR verdict = $2::text)
-  AND strpos(lower(name), lower($3::text)) > 0 -- true for an empty search
+WHERE org_id = $1 AND id < $2 AND safer_of IS NULL
+  AND ($3::text = '' OR verdict = $3::text)
+  AND strpos(lower(name), lower($4::text)) > 0 -- true for an empty search
 ORDER BY id DESC
-LIMIT $4
+LIMIT $5
 `
 
 type ListRehearsalsParams struct {
+	OrgID    uuid.UUID
 	Before   uuid.UUID
 	Verdict  string
 	Search   string
@@ -209,6 +234,7 @@ type ListRehearsalsRow struct {
 // Safer versions are not in lists and numbers, because people find them at the original.
 func (q *Queries) ListRehearsals(ctx context.Context, arg ListRehearsalsParams) ([]ListRehearsalsRow, error) {
 	rows, err := q.db.Query(ctx, listRehearsals,
+		arg.OrgID,
 		arg.Before,
 		arg.Verdict,
 		arg.Search,
