@@ -11,9 +11,11 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/docker"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/github"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/postgres"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/rehearser"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/app"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/buildinfo"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/config"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/platform/lifecycle"
@@ -51,12 +53,31 @@ func run(ctx context.Context) error {
 		Store: postgres.NewHeartbeats(pool), Now: time.Now, Log: log,
 		WorkerID: cfg.ID, Version: buildinfo.Version, Interval: cfg.HeartbeatInterval,
 	}
+	newID := func() string { return uuid.Must(uuid.NewV7()).String() }
 	worker := app.Worker{
 		Jobs: postgres.NewJobs(pool), Rehearser: rehearser.New(engine, cfg.ID), Log: log, ID: cfg.ID,
 		Poll: 2 * time.Second, Lease: 30 * time.Second, Limit: 20 * time.Minute,
-		Now: time.Now, NewID: func() string { return uuid.Must(uuid.NewV7()).String() },
+		Now: time.Now, NewID: newID,
 	}
-	beating := make(chan error, 1)
-	go func() { beating <- heartbeat.Run(ctx) }()
-	return errors.Join(worker.Run(ctx), <-beating)
+	background := []func(context.Context) error{heartbeat.Run}
+	if cfg.PrivateKey != "" {
+		host, err := github.NewApp(cfg.GitHubClientID, cfg.PrivateKey)
+		if err != nil {
+			return err
+		}
+		background = append(background, app.PullRequests{
+			Host: host, Store: postgres.NewPullRequests(pool), Projects: postgres.NewProjects(pool), Rehearsals: postgres.NewRehearsals(pool),
+			CheckSQL: func(sql string) error { _, err := runner.Split(sql); return err },
+			Now:      time.Now, NewID: newID, Log: log, Site: cfg.PublicURL, Every: cfg.GitHubEvery, Poll: 3 * time.Second,
+		}.Run)
+	}
+	ended := make(chan error, len(background))
+	for _, run := range background {
+		go func() { ended <- run(ctx) }()
+	}
+	err = worker.Run(ctx)
+	for range background {
+		err = errors.Join(err, <-ended)
+	}
+	return err
 }

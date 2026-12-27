@@ -16,6 +16,7 @@ func clearEnv(t *testing.T) {
 		"APP_ENV", "LOG_LEVEL", "DATABASE_URL", "API_ADDR", "SHUTDOWN_TIMEOUT",
 		"WORKER_STALE_AFTER", "WORKER_ID", "WORKER_HEARTBEAT_INTERVAL",
 		"PUBLIC_URL", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "SIGN_IN_ALLOWED",
+		"GITHUB_PRIVATE_KEY", "GITHUB_EVERY",
 	} {
 		t.Setenv(name, "")
 		if err := os.Unsetenv(name); err != nil {
@@ -98,5 +99,21 @@ func TestSignInSettings(t *testing.T) {
 				t.Error("the local account exists in production")
 			}
 		})
+	}
+}
+
+func TestWorkerNeedsTheAppForItsKey(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("DATABASE_URL", "postgres://u:p@h/d")
+	t.Setenv("GITHUB_PRIVATE_KEY", "s3cret")
+	if _, err := config.Load[config.Worker](); err == nil || !strings.Contains(err.Error(), "GITHUB_CLIENT_ID") || strings.Contains(err.Error(), "s3cret") {
+		t.Errorf("a key without a client ID: %v", err)
+	}
+	t.Setenv("DATABASE_URL", "postgres://u:p@h/d") // Load removes the secrets
+	t.Setenv("GITHUB_PRIVATE_KEY", "s3cret")
+	t.Setenv("GITHUB_CLIENT_ID", "id")
+	cfg, err := config.Load[config.Worker]()
+	if err != nil || cfg.PrivateKey != "s3cret" || os.Getenv("GITHUB_PRIVATE_KEY") != "" {
+		t.Errorf("Load() = %v", err)
 	}
 }

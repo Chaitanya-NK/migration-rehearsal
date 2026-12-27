@@ -159,6 +159,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/repository": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Rehearse the migrations of pull requests in a repository
+         * @description Also changes the folder or the rule of the repository that is connected already.
+         */
+        put: operations["connectRepository"];
+        post?: never;
+        /**
+         * Stop looking at pull requests
+         * @description Safe to repeat
+         */
+        delete: operations["disconnectRepository"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/repositories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the repositories that can be connected
+         * @description Our GitHub App must be installed there, and you must be able to change the repository.
+         */
+        get: operations["listRepositories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/hints": {
         parameters: {
             query?: never;
@@ -395,6 +439,60 @@ export interface components {
             settings: components["schemas"]["RehearsalSettings"];
             /** @description Newest first. The first one is in use. */
             schemas: components["schemas"]["ProjectSchema"][];
+            repository?: components["schemas"]["Connection"];
+        };
+        Repository: {
+            /**
+             * Format: int64
+             * @description The number that GitHub uses
+             */
+            id: number;
+            /** @example asha/storefront */
+            name: string;
+            private: boolean;
+        };
+        RepositoryChoice: {
+            /** @description False if the server has no key for GitHub */
+            available: boolean;
+            /** @description The page at GitHub where you choose what the app may see */
+            installUrl?: string;
+            repositories: components["schemas"]["Repository"][];
+        };
+        NewConnection: {
+            /** Format: int64 */
+            repositoryId: number;
+            /**
+             * @description Where the migrations are, such as db/migrations. Empty for the whole repository.
+             * @default
+             */
+            folder: string;
+            /**
+             * @description Let the check fail if a migration is dangerous
+             * @default true
+             */
+            failDangerous: boolean;
+        };
+        /** @description Missing if no repository is connected */
+        Connection: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            folder: string;
+            failDangerous: boolean;
+            /**
+             * Format: date-time
+             * @description Missing before the first look
+             */
+            lookedAt?: string;
+            /** @description Why the last look failed. Missing if it worked. */
+            problem?: string;
+        };
+        /** @description Where the migration comes from. Missing if somebody started the rehearsal by hand. */
+        PullRequest: {
+            repository: string;
+            number: number;
+            title: string;
+            url: string;
         };
         ProjectSummary: {
             /** Format: uuid */
@@ -484,6 +582,7 @@ export interface components {
             projectId?: string;
             /** @description The name of the project */
             project?: string;
+            pullRequest?: components["schemas"]["PullRequest"];
         };
         Rehearsal: components["schemas"]["RehearsalSummary"] & {
             /** @description Why there is no report. Only if the status is failed. */
@@ -970,6 +1069,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    connectRepository: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewConnection"];
+            };
+        };
+        responses: {
+            /** @description The project */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    disconnectRepository: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRepositories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The repositories */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepositoryChoice"];
                 };
             };
             default: components["responses"]["Problem"];

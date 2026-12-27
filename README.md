@@ -19,7 +19,7 @@ Load `.env` again in every new terminal.
 
 Open http://localhost:5173 and choose **Continue as local developer**. On the page **System status**, all three parts should say **Working**.
 
-To sign in with GitHub instead, see [docs/github-sign-in.md](docs/github-sign-in.md).
+To sign in with GitHub instead, see [docs/github-sign-in.md](docs/github-sign-in.md). To check the migrations of pull requests, see [docs/github-pull-requests.md](docs/github-pull-requests.md).
 
 From another terminal:
 
@@ -47,7 +47,7 @@ cmd/                 api, worker, migrate, rehearse
 internal/domain      Product rules, with no I/O
 internal/app         Use cases and the interfaces they need
 internal/engine      Test data, traffic, locks, verdict and safer versions
-internal/adapters    PostgreSQL today; Docker, S3, SES and GitHub later
+internal/adapters    PostgreSQL, Docker and GitHub; S3 and SES later
 internal/transport   HTTP server and Go client
 internal/platform    Config, logging, errors, start and stop
 db/                  Migrations and queries
@@ -67,8 +67,11 @@ docs/adr             Why things are the way they are
 | `API_ADDR` | `:8080` | api |
 | `SHUTDOWN_TIMEOUT` | `15s` | api |
 | `WORKER_STALE_AFTER` | `20s` | api |
-| `PUBLIC_URL` | `http://localhost:5173` | api |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | none; required in production | api |
+| `PUBLIC_URL` | `http://localhost:5173` | api, worker |
+| `GITHUB_CLIENT_ID` | none; required in production | api, worker |
+| `GITHUB_CLIENT_SECRET` | none; required in production | api |
+| `GITHUB_PRIVATE_KEY` | none; turns on the checks of pull requests | api, worker |
+| `GITHUB_EVERY` | `30s` | worker |
 | `SIGN_IN_ALLOWED` | none; GitHub logins, separated by commas | api |
 | `WORKER_ID` | host name | worker |
 | `WORKER_HEARTBEAT_INTERVAL` | `5s` | worker |

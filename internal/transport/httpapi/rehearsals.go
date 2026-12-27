@@ -90,7 +90,7 @@ func (s server) ListRehearsals(ctx context.Context, req oas.ListRehearsalsReques
 		out.Items = append(out.Items, oas.RehearsalSummary{
 			Id: uuid.MustParse(r.ID), Name: r.Name, Status: oas.RehearsalStatus(r.Status), Verdict: optional(oas.Verdict(r.Verdict)),
 			LongestWaitMs: r.LongestWaitMs, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
-			ProjectId: optionalID(r.ProjectID), Project: optional(r.Project),
+			ProjectId: optionalID(r.ProjectID), Project: optional(r.Project), PullRequest: toPullRequest(r.PullRequest),
 		})
 	}
 	if page.Next != "" {
@@ -184,9 +184,19 @@ func toRehearsal(r rehearsal.Rehearsal) oas.Rehearsal {
 	return oas.Rehearsal{
 		Id: uuid.MustParse(r.ID), Name: r.Name, Status: oas.RehearsalStatus(r.Status), Verdict: optional(oas.Verdict(r.Verdict)),
 		Problem: optional(r.Problem), LongestWaitMs: r.LongestWaitMs, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
-		ProjectId: optionalID(r.ProjectID), Project: optional(r.Project),
+		ProjectId: optionalID(r.ProjectID), Project: optional(r.Project), PullRequest: toPullRequest(r.PullRequest),
 		SchemaSql: r.SchemaSQL, MigrationSql: r.MigrationSQL, SaferOf: optionalID(r.SaferOf), SaferId: optionalID(r.SaferID),
 		Settings: toSettings(r.Settings),
+	}
+}
+
+func toPullRequest(pr *rehearsal.PullRequest) *oas.PullRequest {
+	if pr == nil {
+		return nil
+	}
+	return &oas.PullRequest{
+		Repository: pr.Repository, Number: pr.Number, Title: pr.Title,
+		Url: fmt.Sprintf("https://github.com/%s/pull/%d", pr.Repository, pr.Number),
 	}
 }
 

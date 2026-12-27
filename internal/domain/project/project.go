@@ -21,6 +21,8 @@ type Project struct {
 	CreatedBy string             // the ID of a user
 	CreatedAt time.Time
 	Schemas   []Schema // newest first; the first one is in use
+	// Repository is nil if none is connected.
+	Repository *Connection
 }
 
 // Schema is one version of the schema, without its SQL.

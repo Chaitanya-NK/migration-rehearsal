@@ -80,12 +80,53 @@ func (s server) UploadSchema(ctx context.Context, req oas.UploadSchemaRequestObj
 	return oas.UploadSchema200JSONResponse(toProject(p)), nil
 }
 
+// ListRepositories implements GET /api/v1/repositories.
+func (s server) ListRepositories(ctx context.Context, _ oas.ListRepositoriesRequestObject) (oas.ListRepositoriesResponseObject, error) {
+	choice, err := s.deps.Repositories.List(ctx, who(ctx))
+	if err != nil {
+		return nil, err
+	}
+	out := oas.ListRepositories200JSONResponse{
+		Available: choice.Available, InstallUrl: optional(choice.InstallURL), Repositories: make([]oas.Repository, 0, len(choice.Repositories)),
+	}
+	for _, r := range choice.Repositories {
+		out.Repositories = append(out.Repositories, oas.Repository{Id: r.ID, Name: r.Name, Private: r.Private})
+	}
+	return out, nil
+}
+
+// ConnectRepository implements PUT /api/v1/projects/{id}/repository.
+func (s server) ConnectRepository(ctx context.Context, req oas.ConnectRepositoryRequestObject) (oas.ConnectRepositoryResponseObject, error) {
+	folder, failDangerous := "", true
+	set(&folder, req.Body.Folder)
+	set(&failDangerous, req.Body.FailDangerous)
+	p, err := s.deps.Repositories.Connect(ctx, who(ctx), req.Id.String(), req.Body.RepositoryId, folder, failDangerous)
+	if err != nil {
+		return nil, err
+	}
+	return oas.ConnectRepository200JSONResponse(toProject(p)), nil
+}
+
+// DisconnectRepository implements DELETE /api/v1/projects/{id}/repository.
+func (s server) DisconnectRepository(ctx context.Context, req oas.DisconnectRepositoryRequestObject) (oas.DisconnectRepositoryResponseObject, error) {
+	p, err := s.deps.Repositories.Disconnect(ctx, who(ctx), req.Id.String())
+	if err != nil {
+		return nil, err
+	}
+	return oas.DisconnectRepository200JSONResponse(toProject(p)), nil
+}
+
 func toProject(p project.Project) oas.Project {
 	out := oas.Project{
 		Id: uuid.MustParse(p.ID), Name: p.Name, CreatedAt: p.CreatedAt, Settings: toSettings(p.Settings), Schemas: make([]oas.ProjectSchema, 0, len(p.Schemas)),
 	}
 	for _, s := range p.Schemas {
 		out.Schemas = append(out.Schemas, toSchema(s))
+	}
+	if c := p.Repository; c != nil {
+		out.Repository = &oas.Connection{
+			Id: c.ID, Name: c.Name, Folder: c.Folder, FailDangerous: c.FailDangerous, LookedAt: c.LookedAt, Problem: optional(c.Problem),
+		}
 	}
 	return out
 }

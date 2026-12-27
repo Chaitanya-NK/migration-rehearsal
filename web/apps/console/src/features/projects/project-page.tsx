@@ -28,6 +28,7 @@ import { Page } from "@/lib/page";
 import { SqlDropzone } from "@/lib/sql-dropzone";
 import { StatusBadge } from "@/lib/status-badge";
 import { DeleteProject } from "./delete-project";
+import { PullRequests } from "./pull-requests";
 
 const parents = [{ label: "Projects", href: "/projects" }];
 
@@ -36,6 +37,8 @@ export function ProjectPage() {
   const { data, error } = useQuery({
     queryKey: ["project", id],
     queryFn: ({ signal }) => api.project(id, signal),
+    // The worker looks at GitHub all the time, and may find a problem.
+    refetchInterval: ({ state }) => (state.data?.repository ? 15_000 : false),
   });
   if (error && !data) {
     const unknown = error instanceof ApiError && (error.status === 404 || error.status === 400);
@@ -71,6 +74,7 @@ function Loaded({ project }: { project: Project }) {
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex min-w-0 flex-col gap-6">
           <Latest id={id} />
+          <PullRequests project={project} />
           <Schemas project={project} />
           <DeleteProject project={project} />
         </div>
@@ -110,6 +114,7 @@ function Latest({ id }: { id: string }) {
                   {r.name}
                 </Link>
                 <div className="text-xs text-subtle">
+                  {r.pullRequest ? `Pull request #${r.pullRequest.number}, ` : ""}
                   {ago(r.createdAt)}
                   {r.longestWaitMs > 0 ? `, slowest request ${duration(r.longestWaitMs)}` : ""}
                 </div>

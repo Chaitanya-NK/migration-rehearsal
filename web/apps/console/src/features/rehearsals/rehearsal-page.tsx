@@ -6,6 +6,7 @@ import {
   Button,
   buttonVariants,
   EmptyState,
+  GitPullRequestIcon,
   RepeatIcon,
   SegmentedControl,
   Spinner,
@@ -193,6 +194,18 @@ function Frame({ rehearsal, badge, action, children }: FrameProps) {
             >
               {rehearsal.project}
             </Link>
+          ) : null}
+          {rehearsal.pullRequest ? (
+            <a
+              href={rehearsal.pullRequest.url}
+              target="_blank"
+              rel="noreferrer"
+              title={rehearsal.pullRequest.title}
+              className="inline-flex items-center gap-1.5 font-medium text-foreground underline-offset-4 hover:underline"
+            >
+              <GitPullRequestIcon size={15} />
+              Pull request #{rehearsal.pullRequest.number}
+            </a>
           ) : null}
           <span title={exactTime(createdAt)}>
             {`PostgreSQL ${settings.postgresVersion}, ${count(settings.rows ?? 0)} rows in each table, ${ago(createdAt)}`}

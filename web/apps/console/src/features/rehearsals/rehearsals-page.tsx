@@ -235,6 +235,7 @@ function Rows({ rows, loading }: { rows: RehearsalSummary[]; loading: boolean })
               </Link>
               <div className="mt-0.5 text-xs text-subtle">
                 {r.project}
+                {r.pullRequest ? ` #${r.pullRequest.number}` : ""}
                 <span className="md:hidden">
                   {r.project ? ", " : ""}
                   {ago(r.createdAt)}

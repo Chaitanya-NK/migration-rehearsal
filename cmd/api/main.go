@@ -57,6 +57,13 @@ func run(ctx context.Context) error {
 	if cfg.HasGitHub() {
 		auth.GitHub = github.NewSignIn(cfg.GitHubClientID, cfg.GitHubClientSecret, strings.TrimSuffix(cfg.PublicURL, "/")+"/api/v1/auth/github/callback")
 	}
+	projectService := app.Projects{Store: projects, Now: time.Now, NewID: newID, CountTables: seed.CountTables}
+	repositories := app.Repositories{Store: postgres.NewPullRequests(pool), Projects: projectService}
+	if cfg.PrivateKey != "" {
+		if repositories.Host, err = github.NewApp(cfg.GitHubClientID, cfg.PrivateKey); err != nil {
+			return err
+		}
+	}
 	handler := httpapi.New(httpapi.Deps{
 		Auth:     auth,
 		Closing:  closing,
@@ -70,7 +77,8 @@ func run(ctx context.Context) error {
 			Store: postgres.NewRehearsals(pool), Now: time.Now, CheckSQL: checkSQL, FindHints: findHints,
 			NewID: newID, Projects: projects,
 		},
-		Projects: app.Projects{Store: projects, Now: time.Now, NewID: newID, CountTables: seed.CountTables},
+		Projects:     projectService,
+		Repositories: repositories,
 	})
 	// WriteTimeout stays unset, because a live stream can last for many minutes.
 	srv := &http.Server{

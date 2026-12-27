@@ -106,8 +106,10 @@ const getRehearsal = `-- name: GetRehearsal :one
 SELECT r.id, r.name, r.status, r.schema_sql, r.migration_sql, r.postgres_version, r.table_rows, r.traffic_rate, r.one_transaction, r.created_at, r.started_at, r.finished_at, r.verdict, r.problem, r.longest_wait_ms, r.safer, r.safer_of, r.two_sizes, r.org_id, r.created_by, r.project_id, coalesce(
     (SELECT s.id FROM rehearsals s WHERE s.safer_of = r.id ORDER BY s.id DESC LIMIT 1),
     '00000000-0000-0000-0000-000000000000'
-)::uuid AS safer_id, coalesce(p.name, '')::text AS project
+)::uuid AS safer_id, coalesce(p.name, '')::text AS project,
+    coalesce(pr.repository, '')::text AS repository, coalesce(pr.number, 0)::int AS pull_number, coalesce(pr.title, '')::text AS pull_title
 FROM rehearsals r LEFT JOIN projects p ON p.id = r.project_id
+LEFT JOIN LATERAL (SELECT id, project_id, repository_id, installation_id, repository, folder, fail_dangerous, name, number, title, head_sha, files, problem, rehearsal_id, github_id, reported, report_at, created_at FROM pull_request_checks c WHERE c.rehearsal_id = coalesce(r.safer_of, r.id) ORDER BY c.id DESC LIMIT 1) pr ON true
 WHERE r.id = $1 AND r.org_id = $2
 `
 
@@ -117,9 +119,12 @@ type GetRehearsalParams struct {
 }
 
 type GetRehearsalRow struct {
-	Rehearsal Rehearsal
-	SaferID   uuid.UUID
-	Project   string
+	Rehearsal  Rehearsal
+	SaferID    uuid.UUID
+	Project    string
+	Repository string
+	PullNumber int32
+	PullTitle  string
 }
 
 // The latest safer version counts. An ID of zeros means that there is none.
@@ -150,6 +155,9 @@ func (q *Queries) GetRehearsal(ctx context.Context, arg GetRehearsalParams) (Get
 		&i.Rehearsal.ProjectID,
 		&i.SaferID,
 		&i.Project,
+		&i.Repository,
+		&i.PullNumber,
+		&i.PullTitle,
 	)
 	return i, err
 }
@@ -210,8 +218,10 @@ func (q *Queries) GetStats(ctx context.Context, arg GetStatsParams) (GetStatsRow
 
 const listRehearsals = `-- name: ListRehearsals :many
 SELECT r.id, r.name, r.status, r.verdict, r.longest_wait_ms, r.created_at, r.started_at, r.finished_at,
-       r.project_id, coalesce(p.name, '')::text AS project
+       r.project_id, coalesce(p.name, '')::text AS project,
+       coalesce(pr.repository, '')::text AS repository, coalesce(pr.number, 0)::int AS pull_number, coalesce(pr.title, '')::text AS pull_title
 FROM rehearsals r LEFT JOIN projects p ON p.id = r.project_id
+LEFT JOIN LATERAL (SELECT id, project_id, repository_id, installation_id, repository, folder, fail_dangerous, name, number, title, head_sha, files, problem, rehearsal_id, github_id, reported, report_at, created_at FROM pull_request_checks c WHERE c.rehearsal_id = r.id ORDER BY c.id DESC LIMIT 1) pr ON true
 WHERE r.org_id = $1 AND r.id < $2 AND r.safer_of IS NULL
   AND ($3::text = '' OR r.verdict = $3::text)
   AND ($4::uuid IS NULL OR r.project_id = $4::uuid)
@@ -240,6 +250,9 @@ type ListRehearsalsRow struct {
 	FinishedAt    *time.Time
 	ProjectID     *uuid.UUID
 	Project       string
+	Repository    string
+	PullNumber    int32
+	PullTitle     string
 }
 
 // Safer versions are not in lists and numbers, because people find them at the original.
@@ -270,6 +283,9 @@ func (q *Queries) ListRehearsals(ctx context.Context, arg ListRehearsalsParams) 
 			&i.FinishedAt,
 			&i.ProjectID,
 			&i.Project,
+			&i.Repository,
+			&i.PullNumber,
+			&i.PullTitle,
 		); err != nil {
 			return nil, err
 		}

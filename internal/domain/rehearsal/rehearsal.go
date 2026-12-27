@@ -53,9 +53,12 @@ type Rehearsal struct {
 	CreatedBy string // the ID of a user; empty in old ones
 	ProjectID string // empty if it belongs to no project
 	Project   string // the name of the project; only when reading
-	Status    Status
-	Verdict   Verdict // empty until there is a report
-	Problem   string  // why there is no report, if it failed
+	// PullRequest is where the migration comes from; only when reading. It is nil if
+	// somebody started the rehearsal by hand.
+	PullRequest *PullRequest
+	Status      Status
+	Verdict     Verdict // empty until there is a report
+	Problem     string  // why there is no report, if it failed
 	// LongestWaitMs is from the report. It is 0 if the migration was too quick to
 	// meet any request.
 	LongestWaitMs float64
@@ -64,6 +67,13 @@ type Rehearsal struct {
 	CreatedAt     time.Time
 	StartedAt     *time.Time
 	FinishedAt    *time.Time
+}
+
+// PullRequest is one at GitHub.
+type PullRequest struct {
+	Repository string // such as asha/storefront
+	Number     int
+	Title      string
 }
 
 // SaferVersion returns the rehearsal of the safer version in a report, with the
