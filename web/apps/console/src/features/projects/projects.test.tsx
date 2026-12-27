@@ -12,6 +12,8 @@ const settings = {
   oneTransaction: true,
   safer: true,
   twoSizes: false,
+  riskyMs: 200,
+  dangerousMs: 1_000,
 };
 const schema = { number: 1, tables: 4, size: 1_800, createdAt: "2026-12-26T10:00:00Z" };
 const project: Project = {
@@ -131,11 +133,14 @@ test("saves changed settings, and only then", async () => {
     "/rehearsals/new?project=p1",
   );
   fireEvent.click(screen.getByRole("switch", { name: /Run in one transaction/ }));
+  fireEvent.change(screen.getByRole("spinbutton", { name: /Risky from/ }), {
+    target: { value: "350" },
+  });
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(await screen.findByRole("button", { name: "Saved" })).toBeTruthy();
   expect(requests.find((r) => r.method === "PATCH")!.body).toEqual({
     name: "storefront",
-    settings: { ...settings, oneTransaction: false },
+    settings: { ...settings, oneTransaction: false, riskyMs: 350 },
   });
 });
 

@@ -127,7 +127,7 @@ COMMENT ON COLUMN customers.full_name IS 'It''s the name';`
 				t.Fatal(err)
 			}
 			result := migrate(t, after, plan.SQL, false)
-			report := verdict.Judge(result, load.Started(), load.Stop(10*time.Second))
+			report := verdict.Judge(result, load.Started(), load.Stop(10*time.Second), verdict.DefaultLimits())
 			if result.Problem != "" || report.Level > verdict.Note {
 				t.Errorf("the safer version is %s: %+v\n%s", report.Level, report.Findings, plan.SQL)
 			}

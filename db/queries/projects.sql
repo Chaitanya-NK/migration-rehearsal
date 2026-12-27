@@ -1,7 +1,8 @@
 -- name: CreateProject :exec
 INSERT INTO projects (
-    id, org_id, name, postgres_version, table_rows, traffic_rate, one_transaction, safer, two_sizes, created_by, created_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
+    id, org_id, name, postgres_version, table_rows, traffic_rate, one_transaction, safer, two_sizes, created_by, created_at,
+    risky_ms, dangerous_ms
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13);
 
 -- An ID of zeros means that there is no last rehearsal.
 -- name: ListProjects :many
@@ -27,7 +28,8 @@ ORDER BY s.number DESC;
 
 -- name: UpdateProject :execrows
 UPDATE projects
-SET name = $3, postgres_version = $4, table_rows = $5, traffic_rate = $6, one_transaction = $7, safer = $8, two_sizes = $9
+SET name = $3, postgres_version = $4, table_rows = $5, traffic_rate = $6, one_transaction = $7, safer = $8, two_sizes = $9,
+    risky_ms = $10, dangerous_ms = $11
 WHERE id = $1 AND org_id = $2;
 
 -- The rehearsals stay, without a project.

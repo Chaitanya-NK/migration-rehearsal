@@ -25,6 +25,7 @@ type Input struct {
 	Rows           int64
 	TrafficRate    int
 	OneTransaction bool
+	Limits         verdict.Limits
 	// On receives everything that happens. It must return quickly, and it can be
 	// called by two goroutines at once.
 	On func(Event)
@@ -145,7 +146,7 @@ func Run(ctx context.Context, in Input) (Outcome, error) {
 		return out, err
 	}
 	stopReporting()
-	out.Report = verdict.Judge(out.Migration, load.Started(), samples())
+	out.Report = verdict.Judge(out.Migration, load.Started(), samples(), in.Limits)
 	if out.Migration.Problem == "" && out.Report.Level > verdict.Note {
 		out.Safer, err = rewrite.Safer(in.Migration, out.Migration.Steps, facts)
 		if err != nil { // PostgreSQL accepted something that our parser does not know

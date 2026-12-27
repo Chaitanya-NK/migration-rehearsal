@@ -651,6 +651,16 @@ components:
           type: boolean
           description: Run it with a fifth of the rows too, to see how the times grow. Needs 10000 rows.
           default: false
+        riskyMs:
+          type: integer
+          description: A migration that makes others wait for this many milliseconds is risky. At least 10.
+          default: 200
+        dangerousMs:
+          type: integer
+          description: |
+            A migration that makes others wait for this many milliseconds is dangerous. Two things are dangerous whatever
+            the limit is: a migration that fails, and a lock that lasts longer when the table grows.
+          default: 1000
     RehearsalSummary:
       type: object
       required: [id, name, status, longestWaitMs, createdAt]

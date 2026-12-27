@@ -100,6 +100,10 @@ func (r Rehearser) run(ctx context.Context, spec rehearsal.Spec, rows int64, on 
 	out, err := pipeline.Run(ctx, pipeline.Input{
 		AdminURL: box.AdminURL, MigratorURL: box.MigratorURL, Schema: spec.SchemaSQL, Migration: spec.MigrationSQL,
 		Rows: rows, TrafficRate: spec.Settings.TrafficRate, OneTransaction: spec.Settings.OneTransaction,
+		Limits: verdict.Limits{
+			Risky:     time.Duration(spec.Settings.RiskyMs) * time.Millisecond,
+			Dangerous: time.Duration(spec.Settings.DangerousMs) * time.Millisecond,
+		},
 		On: on,
 	})
 	var bad *pipeline.InputError

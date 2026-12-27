@@ -301,6 +301,15 @@ func TestRehearsalFromStartToFinish(t *testing.T) {
 		return res.JSON201.Id
 	}
 	good := create(string(schema), "CREATE INDEX orders_status_idx ON orders (status)")
+	// It holds its lock for longer than the usual limit, but not longer than this one.
+	res, err := client.CreateRehearsalWithResponse(t.Context(), apiclient.NewRehearsal{
+		Name: "patient", SchemaSql: ptr(string(schema)), MigrationSql: "ALTER TABLE orders ADD COLUMN x int; SELECT pg_sleep(1.2);",
+		Settings: &apiclient.RehearsalSettings{Rows: &rows, OneTransaction: ptr(true), RiskyMs: ptr(20_000), DangerousMs: ptr(60_000)},
+	})
+	if err != nil || res.JSON201 == nil {
+		t.Fatalf("create: %v, %s", err, res.Body)
+	}
+	patient := res.JSON201.Id
 	bad := create("CREATE TABLE a (spot point NOT NULL)", "DROP TABLE a")
 
 	startWorker(t, engine, pool, uuid.NewString())
@@ -322,13 +331,13 @@ func TestRehearsalFromStartToFinish(t *testing.T) {
 	if r := wait(good); r.Status != "finished" || r.Verdict == nil || *r.Verdict != "dangerous" || r.Problem != nil {
 		t.Errorf("the good one ended as %+v", r)
 	}
-	res, err := client.GetReportWithResponse(t.Context(), good)
-	if err != nil || res.JSON200 == nil {
-		t.Fatalf("report: %v, %s", err, res.Body)
+	answer, err := client.GetReportWithResponse(t.Context(), good)
+	if err != nil || answer.JSON200 == nil {
+		t.Fatalf("report: %v, %s", err, answer.Body)
 	}
-	report := res.JSON200
+	report := answer.JSON200
 	if len(report.Tables) != 4 || len(report.Requests) != 8 || len(report.Statements) != 1 || report.Findings[0].Statement != 1 {
-		t.Fatalf("report = %s", res.Body)
+		t.Fatalf("report = %s", answer.Body)
 	}
 	if locks := report.Statements[0].Locks; len(locks) != 1 || locks[0].Mode != "SHARE" || !locks[0].BlocksWrites || locks[0].BlocksReads {
 		t.Errorf("locks = %+v", locks)
@@ -352,10 +361,13 @@ func TestRehearsalFromStartToFinish(t *testing.T) {
 	if again, err := client.RehearseSaferWithResponse(t.Context(), good); err != nil || again.JSON200 == nil || again.JSON200.Id != *safer {
 		t.Errorf("asking for the safer version again: %s, %v", again.Body, err)
 	}
-	if list, err := client.ListRehearsalsWithResponse(t.Context(), nil); err != nil || len(list.JSON200.Items) != 2 {
+	if list, err := client.ListRehearsalsWithResponse(t.Context(), nil); err != nil || len(list.JSON200.Items) != 3 {
 		t.Errorf("the list = %s, %v; want only what the user asked for", list.Body, err)
 	}
 
+	if r := wait(patient); r.Verdict == nil || *r.Verdict != "safe" {
+		t.Errorf("with generous limits, it ended as %+v", r)
+	}
 	if r := wait(bad); r.Status != "failed" || r.Problem == nil || *r.Problem !=
 		"This schema cannot be rehearsed: table a: column spot has type point, which is not supported yet" {
 		t.Errorf("the bad one ended as %+v, %v", r, r.Problem)

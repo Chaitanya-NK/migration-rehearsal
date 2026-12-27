@@ -46,8 +46,9 @@ func (q *Queries) AddProjectSchema(ctx context.Context, arg AddProjectSchemaPara
 
 const createProject = `-- name: CreateProject :exec
 INSERT INTO projects (
-    id, org_id, name, postgres_version, table_rows, traffic_rate, one_transaction, safer, two_sizes, created_by, created_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    id, org_id, name, postgres_version, table_rows, traffic_rate, one_transaction, safer, two_sizes, created_by, created_at,
+    risky_ms, dangerous_ms
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 `
 
 type CreateProjectParams struct {
@@ -62,6 +63,8 @@ type CreateProjectParams struct {
 	TwoSizes        bool
 	CreatedBy       *uuid.UUID
 	CreatedAt       time.Time
+	RiskyMs         int32
+	DangerousMs     int32
 }
 
 func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) error {
@@ -77,6 +80,8 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) er
 		arg.TwoSizes,
 		arg.CreatedBy,
 		arg.CreatedAt,
+		arg.RiskyMs,
+		arg.DangerousMs,
 	)
 	return err
 }
@@ -139,7 +144,7 @@ func (q *Queries) GetCurrentSchema(ctx context.Context, arg GetCurrentSchemaPara
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, org_id, name, postgres_version, table_rows, traffic_rate, one_transaction, safer, two_sizes, created_by, created_at FROM projects WHERE id = $1 AND org_id = $2
+SELECT id, org_id, name, postgres_version, table_rows, traffic_rate, one_transaction, safer, two_sizes, created_by, created_at, risky_ms, dangerous_ms FROM projects WHERE id = $1 AND org_id = $2
 `
 
 type GetProjectParams struct {
@@ -162,6 +167,8 @@ func (q *Queries) GetProject(ctx context.Context, arg GetProjectParams) (Project
 		&i.TwoSizes,
 		&i.CreatedBy,
 		&i.CreatedAt,
+		&i.RiskyMs,
+		&i.DangerousMs,
 	)
 	return i, err
 }
@@ -208,14 +215,14 @@ func (q *Queries) ListProjectSchemas(ctx context.Context, projectID uuid.UUID) (
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT p.id, p.org_id, p.name, p.postgres_version, p.table_rows, p.traffic_rate, p.one_transaction, p.safer, p.two_sizes, p.created_by, p.created_at, s.number, s.tables, s.size, s.created_at AS uploaded_at,
+SELECT p.id, p.org_id, p.name, p.postgres_version, p.table_rows, p.traffic_rate, p.one_transaction, p.safer, p.two_sizes, p.created_by, p.created_at, p.risky_ms, p.dangerous_ms, s.number, s.tables, s.size, s.created_at AS uploaded_at,
        (SELECT count(*) FROM rehearsals r WHERE r.project_id = p.id AND r.safer_of IS NULL) AS rehearsals,
        coalesce(last.id, '00000000-0000-0000-0000-000000000000')::uuid AS last_id,
        coalesce(last.name, '')::text AS last_name, coalesce(last.status, '')::text AS last_status,
        coalesce(last.verdict, '')::text AS last_verdict, coalesce(last.created_at, p.created_at)::timestamptz AS last_at
 FROM projects p
 JOIN LATERAL (SELECT id, project_id, number, sql, size, tables, checksum, uploaded_by, created_at FROM project_schemas x WHERE x.project_id = p.id ORDER BY x.number DESC LIMIT 1) s ON true
-LEFT JOIN LATERAL (SELECT id, name, status, schema_sql, migration_sql, postgres_version, table_rows, traffic_rate, one_transaction, created_at, started_at, finished_at, verdict, problem, longest_wait_ms, safer, safer_of, two_sizes, org_id, created_by, project_id FROM rehearsals r WHERE r.project_id = p.id AND r.safer_of IS NULL ORDER BY r.id DESC LIMIT 1) last ON true
+LEFT JOIN LATERAL (SELECT id, name, status, schema_sql, migration_sql, postgres_version, table_rows, traffic_rate, one_transaction, created_at, started_at, finished_at, verdict, problem, longest_wait_ms, safer, safer_of, two_sizes, org_id, created_by, project_id, risky_ms, dangerous_ms FROM rehearsals r WHERE r.project_id = p.id AND r.safer_of IS NULL ORDER BY r.id DESC LIMIT 1) last ON true
 WHERE p.org_id = $1
 ORDER BY last_at DESC, p.id DESC
 `
@@ -256,6 +263,8 @@ func (q *Queries) ListProjects(ctx context.Context, orgID uuid.UUID) ([]ListProj
 			&i.Project.TwoSizes,
 			&i.Project.CreatedBy,
 			&i.Project.CreatedAt,
+			&i.Project.RiskyMs,
+			&i.Project.DangerousMs,
 			&i.Number,
 			&i.Tables,
 			&i.Size,
@@ -296,7 +305,8 @@ func (q *Queries) LockProject(ctx context.Context, arg LockProjectParams) (uuid.
 
 const updateProject = `-- name: UpdateProject :execrows
 UPDATE projects
-SET name = $3, postgres_version = $4, table_rows = $5, traffic_rate = $6, one_transaction = $7, safer = $8, two_sizes = $9
+SET name = $3, postgres_version = $4, table_rows = $5, traffic_rate = $6, one_transaction = $7, safer = $8, two_sizes = $9,
+    risky_ms = $10, dangerous_ms = $11
 WHERE id = $1 AND org_id = $2
 `
 
@@ -310,6 +320,8 @@ type UpdateProjectParams struct {
 	OneTransaction  bool
 	Safer           bool
 	TwoSizes        bool
+	RiskyMs         int32
+	DangerousMs     int32
 }
 
 func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (int64, error) {
@@ -323,6 +335,8 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (i
 		arg.OneTransaction,
 		arg.Safer,
 		arg.TwoSizes,
+		arg.RiskyMs,
+		arg.DangerousMs,
 	)
 	if err != nil {
 		return 0, err

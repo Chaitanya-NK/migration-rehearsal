@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { ProjectSummary, Rehearsal } from "@rehearsal/api-client";
 import {
+  Accordion,
+  AccordionItem,
   Alert,
   Button,
   buttonVariants,
@@ -16,8 +18,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { api } from "@/lib/api";
 import { Card } from "@/lib/card";
-import { ConditionFields, toConditions } from "@/lib/conditions";
-import { ago, count } from "@/lib/format";
+import { ConditionFields, LimitFields, toConditions } from "@/lib/conditions";
+import { ago, count, duration } from "@/lib/format";
 import { Page } from "@/lib/page";
 import { type Schema, SchemaCard } from "@/lib/schema-card";
 import { SqlDropzone } from "@/lib/sql-dropzone";
@@ -189,6 +191,22 @@ function Form({ source, projects, wanted }: FormProps) {
             />
           </Field>
           <ConditionFields value={conditions} onChange={setConditions} />
+          <Accordion type="single" collapsible>
+            <AccordionItem
+              value="limits"
+              title={
+                <span className="flex flex-col items-start">
+                  Verdict limits
+                  <span className="text-xs font-normal text-subtle">
+                    Risky from {duration(conditions.riskyMs)}, Dangerous from{" "}
+                    {duration(conditions.dangerousMs)}
+                  </span>
+                </span>
+              }
+            >
+              <LimitFields value={conditions} onChange={setConditions} />
+            </AccordionItem>
+          </Accordion>
           <Button type="submit" className="w-full" disabled={create.isPending}>
             <PlayIcon size={16} />
             {create.isPending ? "Starting…" : "Start rehearsal"}

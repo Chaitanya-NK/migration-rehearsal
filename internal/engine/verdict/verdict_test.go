@@ -59,7 +59,7 @@ func TestJudgeMigration(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			got := Judge(c.result, time.Time{}, nil)
+			got := Judge(c.result, time.Time{}, nil, DefaultLimits())
 			text := ""
 			if len(got.Findings) > 0 {
 				text = got.Findings[0].Text
@@ -92,7 +92,7 @@ func TestJudgeTraffic(t *testing.T) {
 		{Operation: worse, At: 4 * s, Took: time.Millisecond, Err: "gone"},
 		{Operation: bad, At: 6 * s, Took: time.Millisecond, Err: "gone"},
 		{Operation: always, At: 6 * s, Took: time.Millisecond, Err: "no such luck"},
-	})
+	}, DefaultLimits())
 	if len(got.Findings) != 1 || got.Level != Dangerous || got.Findings[0].Step != 1 || !strings.Contains(got.Findings[0].Text, "(read products, write products): gone") {
 		t.Errorf("findings = %+v, want one about products", got.Findings)
 	}
@@ -103,6 +103,31 @@ func TestJudgeTraffic(t *testing.T) {
 	for _, i := range got.Impact {
 		if w := want[i.Operation]; i.During.Max != w.slowest || i.Broken != w.broken || i.Before.Requests != 1 {
 			t.Errorf("%v: %+v, want %+v", i.Operation, i, w)
+		}
+	}
+}
+
+func TestLimits(t *testing.T) {
+	const ms = time.Millisecond
+	limits := Limits{Risky: 500 * ms, Dangerous: 3 * time.Second}
+	waits := func(d time.Duration) runner.Step {
+		return runner.Step{Waits: []runner.Wait{{Table: "orders", Longest: d}}}
+	}
+	for name, c := range map[string]struct {
+		step runner.Step
+		want Level
+	}{
+		"below both":       {runner.Step{Locks: lock(share, 499*ms)}, Safe},
+		"risky":            {runner.Step{Locks: lock(share, 500*ms)}, Risky},
+		"still risky":      {runner.Step{Locks: lock(share, 2*time.Second)}, Risky},
+		"dangerous":        {runner.Step{Locks: lock(share, 3*time.Second)}, Dangerous},
+		"short row wait":   {waits(300 * ms), Safe},
+		"row wait":         {waits(2 * time.Second), Risky},
+		"long row wait":    {waits(3 * time.Second), Dangerous},
+		"grows with table": {runner.Step{Locks: lock(share, ms), Work: read(100_000)}, Dangerous},
+	} {
+		if got := Judge(runner.Result{Steps: []runner.Step{c.step}}, time.Time{}, nil, limits); got.Level != c.want {
+			t.Errorf("%s: got %+v, want %s", name, got, c.want)
 		}
 	}
 }

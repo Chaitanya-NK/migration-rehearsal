@@ -36,6 +36,8 @@ type Project struct {
 	TwoSizes        bool
 	CreatedBy       *uuid.UUID
 	CreatedAt       time.Time
+	RiskyMs         int32
+	DangerousMs     int32
 }
 
 // Where the migrations of a project are. A worker looks there for pull requests.
@@ -118,6 +120,10 @@ type Rehearsal struct {
 	OrgID     uuid.UUID
 	CreatedBy *uuid.UUID
 	ProjectID *uuid.UUID
+	// A migration that makes others wait for this long is risky.
+	RiskyMs int32
+	// A migration that makes others wait for this long is dangerous.
+	DangerousMs int32
 }
 
 // What happened during the latest attempt at a rehearsal, in order.

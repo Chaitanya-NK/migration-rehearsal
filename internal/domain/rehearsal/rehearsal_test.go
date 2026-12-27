@@ -29,6 +29,9 @@ func TestValidate(t *testing.T) {
 		"old PostgreSQL":   {func(s *rehearsal.Spec) { s.Settings.PostgresVersion = 13 }, "Choose PostgreSQL 14"},
 		"no rows":          {func(s *rehearsal.Spec) { s.Settings.Rows = 0 }, "between 1 and 5000000 rows"},
 		"too much traffic": {func(s *rehearsal.Spec) { s.Settings.TrafficRate = 1001 }, "between 1 and 1000 requests"},
+		"tiny limit":       {func(s *rehearsal.Spec) { s.Settings.RiskyMs = 0 }, "between 10 and 600000 milliseconds"},
+		"mixed up limits":  {func(s *rehearsal.Spec) { s.Settings.RiskyMs = 1001 }, "cannot be below"},
+		"equal limits":     {func(s *rehearsal.Spec) { s.Settings.RiskyMs = 1000 }, ""},
 		"two problems":     {func(s *rehearsal.Spec) { s.Name, s.SchemaSQL = "", "" }, "Give the rehearsal a name.\nThe schema is empty."},
 	}
 	for name, tc := range tests {

@@ -560,6 +560,17 @@ export interface components {
              * @default false
              */
             twoSizes: boolean;
+            /**
+             * @description A migration that makes others wait for this many milliseconds is risky. At least 10.
+             * @default 200
+             */
+            riskyMs: number;
+            /**
+             * @description A migration that makes others wait for this many milliseconds is dangerous. Two things are dangerous whatever
+             *     the limit is: a migration that fails, and a lock that lasts longer when the table grows.
+             * @default 1000
+             */
+            dangerousMs: number;
         };
         RehearsalSummary: {
             /** Format: uuid */
