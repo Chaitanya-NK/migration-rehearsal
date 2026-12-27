@@ -16,6 +16,7 @@ export type ApiToken = components["schemas"]["ApiToken"];
 export type AuditPage = components["schemas"]["AuditPage"];
 export type CreatedToken = components["schemas"]["CreatedToken"];
 export type NewToken = components["schemas"]["NewToken"];
+export type TeamSettings = components["schemas"]["TeamSettings"];
 export type Hint = components["schemas"]["Hint"];
 export type Me = components["schemas"]["Me"];
 export type NewProject = components["schemas"]["NewProject"];
@@ -115,6 +116,12 @@ export function createApiClient(options: ClientOptions = {}) {
     switchTeam: async (id: string) =>
       check(await http.PUT("/api/v1/me/organization", { body: { id } })),
     team: async (signal?: AbortSignal) => unwrap<Team>(await http.GET("/api/v1/team", { signal })),
+    teamSettings: async (signal?: AbortSignal) =>
+      unwrap<TeamSettings>(await http.GET("/api/v1/team/settings", { signal })),
+    changeTeamSettings: async (body: Partial<TeamSettings>) =>
+      unwrap<TeamSettings>(await http.PATCH("/api/v1/team/settings", { body })),
+    deleteTeam: async (name: string) =>
+      check(await http.DELETE("/api/v1/team", { body: { name } })),
     changeRole: async (id: string, role: Role) =>
       check(
         await http.PATCH("/api/v1/team/members/{id}", {

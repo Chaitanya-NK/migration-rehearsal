@@ -22,6 +22,7 @@ const (
 	ChangedRole        Action = "Changed a role"
 	RemovedMember      Action = "Removed a person"
 	Left               Action = "Left the team"
+	ChangedTeam        Action = "Changed the team settings"
 	CreatedToken       Action = "Created an API token" //nolint:gosec // not a secret
 	RevokedToken       Action = "Revoked an API token" //nolint:gosec // not a secret
 )

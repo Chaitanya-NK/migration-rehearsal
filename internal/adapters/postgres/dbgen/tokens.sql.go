@@ -64,7 +64,7 @@ func (q *Queries) DeleteToken(ctx context.Context, arg DeleteTokenParams) (strin
 }
 
 const findToken = `-- name: FindToken :one
-SELECT t.id, t.org_id, t.user_id, t.name, t.token_hash, t.hint, t.can_run, t.created_at, t.expires_at, t.used_at, u.id, u.github_id, u.login, u.name, u.email, u.avatar_url, u.created_at, o.id, o.name, o.created_at, m.role
+SELECT t.id, t.org_id, t.user_id, t.name, t.token_hash, t.hint, t.can_run, t.created_at, t.expires_at, t.used_at, u.id, u.github_id, u.login, u.name, u.email, u.avatar_url, u.created_at, o.id, o.name, o.created_at, o.keep_months, m.role
 FROM api_tokens t JOIN users u ON u.id = t.user_id JOIN organizations o ON o.id = t.org_id
 JOIN memberships m ON m.org_id = t.org_id AND m.user_id = t.user_id
 WHERE t.token_hash = $1 AND t.expires_at > $2
@@ -107,6 +107,7 @@ func (q *Queries) FindToken(ctx context.Context, arg FindTokenParams) (FindToken
 		&i.Organization.ID,
 		&i.Organization.Name,
 		&i.Organization.CreatedAt,
+		&i.Organization.KeepMonths,
 		&i.Role,
 	)
 	return i, err

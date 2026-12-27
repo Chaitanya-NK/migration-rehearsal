@@ -109,3 +109,35 @@ func toInvitation(i account.Invitation) oas.Invitation {
 		CreatedAt: i.CreatedAt, ExpiresAt: i.ExpiresAt,
 	}
 }
+
+// GetTeamSettings implements GET /api/v1/team/settings.
+func (s server) GetTeamSettings(ctx context.Context, _ oas.GetTeamSettingsRequestObject) (oas.GetTeamSettingsResponseObject, error) {
+	settings, err := s.deps.Teams.Settings(ctx, who(ctx))
+	if err != nil {
+		return nil, err
+	}
+	return oas.GetTeamSettings200JSONResponse{Name: settings.Name, KeepMonths: settings.KeepMonths}, nil
+}
+
+// ChangeTeamSettings implements PATCH /api/v1/team/settings.
+func (s server) ChangeTeamSettings(ctx context.Context, req oas.ChangeTeamSettingsRequestObject) (oas.ChangeTeamSettingsResponseObject, error) {
+	settings, err := s.deps.Teams.SetSettings(ctx, who(ctx), func(t *account.TeamSettings) {
+		set(&t.Name, req.Body.Name)
+		set(&t.KeepMonths, req.Body.KeepMonths)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return oas.ChangeTeamSettings200JSONResponse{Name: settings.Name, KeepMonths: settings.KeepMonths}, nil
+}
+
+// DeleteTeam implements DELETE /api/v1/team.
+func (s server) DeleteTeam(ctx context.Context, req oas.DeleteTeamRequestObject) (oas.DeleteTeamResponseObject, error) {
+	me := who(ctx)
+	if err := s.deps.Teams.Delete(ctx, me, req.Body.Name); err != nil {
+		return nil, err
+	}
+	// Its audit log is gone too, so our own log has to remember this.
+	s.deps.Log.WarnContext(ctx, "team deleted", "org_id", me.Organization.ID, "user_id", me.User.ID)
+	return oas.DeleteTeam204Response{}, nil
+}

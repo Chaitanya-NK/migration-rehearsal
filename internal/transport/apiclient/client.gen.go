@@ -820,6 +820,22 @@ type TeamMember struct {
 	User       User `json:"user"`
 }
 
+// TeamSettings defines model for TeamSettings.
+type TeamSettings struct {
+	// KeepMonths Older rehearsals are deleted with their reports
+	KeepMonths int `json:"keepMonths"`
+
+	// Name Up to 60 characters
+	Name string `json:"name"`
+}
+
+// TeamSettingsChange defines model for TeamSettingsChange.
+type TeamSettingsChange struct {
+	// KeepMonths 3 to 60
+	KeepMonths *int    `json:"keepMonths,omitempty"`
+	Name       *string `json:"name,omitempty"`
+}
+
 // TrafficSecond The requests of the last second
 type TrafficSecond struct {
 	Answered  int     `json:"answered"`
@@ -920,6 +936,12 @@ type WatchRehearsalParams struct {
 	LastEventID *int64 `json:"Last-Event-ID,omitempty"`
 }
 
+// DeleteTeamJSONBody defines body for DeleteTeam for application/json ContentType.
+type DeleteTeamJSONBody struct {
+	// Name The name of the team. It proves that you mean it.
+	Name string `json:"name"`
+}
+
 // ChangeRoleJSONBody defines body for ChangeRole for application/json ContentType.
 type ChangeRoleJSONBody struct {
 	Role Role `json:"role"`
@@ -952,11 +974,17 @@ type UploadSchemaJSONRequestBody = SchemaUpload
 // CreateRehearsalJSONRequestBody defines body for CreateRehearsal for application/json ContentType.
 type CreateRehearsalJSONRequestBody = NewRehearsal
 
+// DeleteTeamJSONRequestBody defines body for DeleteTeam for application/json ContentType.
+type DeleteTeamJSONRequestBody DeleteTeamJSONBody
+
 // InviteJSONRequestBody defines body for Invite for application/json ContentType.
 type InviteJSONRequestBody = NewInvitation
 
 // ChangeRoleJSONRequestBody defines body for ChangeRole for application/json ContentType.
 type ChangeRoleJSONRequestBody ChangeRoleJSONBody
+
+// ChangeTeamSettingsJSONRequestBody defines body for ChangeTeamSettings for application/json ContentType.
+type ChangeTeamSettingsJSONRequestBody = TeamSettingsChange
 
 // CreateTokenJSONRequestBody defines body for CreateToken for application/json ContentType.
 type CreateTokenJSONRequestBody = NewToken
@@ -1292,6 +1320,24 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v1/system (the `GetSystemStatus` operationId).
 	GetSystemStatus(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// DeleteTeamWithBody Delete the team with all its projects, rehearsals, reports and tokens
+	//
+	// Only for owners. Nobody can undo it.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with DELETE /api/v1/team (the `DeleteTeam` operationId).
+	DeleteTeamWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteTeam Delete the team with all its projects, rehearsals, reports and tokens
+	//
+	// Only for owners. Nobody can undo it.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with DELETE /api/v1/team (the `DeleteTeam` operationId).
+	DeleteTeam(ctx context.Context, body DeleteTeamJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetTeam List the people in the team
 	//
 	// Corresponds with GET /api/v1/team (the `GetTeam` operationId).
@@ -1346,6 +1392,29 @@ type ClientInterface interface {
 	//
 	// Corresponds with PATCH /api/v1/team/members/{id} (the `ChangeRole` operationId).
 	ChangeRole(ctx context.Context, id openapi_types.UUID, body ChangeRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetTeamSettings Read what the owners have decided
+	//
+	// Corresponds with GET /api/v1/team/settings (the `GetTeamSettings` operationId).
+	GetTeamSettings(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ChangeTeamSettingsWithBody Change the settings
+	//
+	// Only for owners. Whatever is left out stays as it is.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PATCH /api/v1/team/settings (the `ChangeTeamSettings` operationId).
+	ChangeTeamSettingsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ChangeTeamSettings Change the settings
+	//
+	// Only for owners. Whatever is left out stays as it is.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PATCH /api/v1/team/settings (the `ChangeTeamSettings` operationId).
+	ChangeTeamSettings(ctx context.Context, body ChangeTeamSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListTokens List API tokens
 	//
@@ -1997,6 +2066,44 @@ func (c *Client) GetSystemStatus(ctx context.Context, reqEditors ...RequestEdito
 	return c.Client.Do(req)
 }
 
+// DeleteTeamWithBody Delete the team with all its projects, rehearsals, reports and tokens
+//
+// Only for owners. Nobody can undo it.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with DELETE /api/v1/team (the `DeleteTeam` operationId).
+func (c *Client) DeleteTeamWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteTeamRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteTeam Delete the team with all its projects, rehearsals, reports and tokens
+//
+// Only for owners. Nobody can undo it.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with DELETE /api/v1/team (the `DeleteTeam` operationId).
+func (c *Client) DeleteTeam(ctx context.Context, body DeleteTeamJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteTeamRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetTeam List the people in the team
 //
 // Corresponds with GET /api/v1/team (the `GetTeam` operationId).
@@ -2112,6 +2219,59 @@ func (c *Client) ChangeRoleWithBody(ctx context.Context, id openapi_types.UUID, 
 // Corresponds with PATCH /api/v1/team/members/{id} (the `ChangeRole` operationId).
 func (c *Client) ChangeRole(ctx context.Context, id openapi_types.UUID, body ChangeRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewChangeRoleRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetTeamSettings Read what the owners have decided
+//
+// Corresponds with GET /api/v1/team/settings (the `GetTeamSettings` operationId).
+func (c *Client) GetTeamSettings(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetTeamSettingsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ChangeTeamSettingsWithBody Change the settings
+//
+// Only for owners. Whatever is left out stays as it is.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PATCH /api/v1/team/settings (the `ChangeTeamSettings` operationId).
+func (c *Client) ChangeTeamSettingsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewChangeTeamSettingsRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ChangeTeamSettings Change the settings
+//
+// Only for owners. Whatever is left out stays as it is.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PATCH /api/v1/team/settings (the `ChangeTeamSettings` operationId).
+func (c *Client) ChangeTeamSettings(ctx context.Context, body ChangeTeamSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewChangeTeamSettingsRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -3258,6 +3418,46 @@ func NewGetSystemStatusRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewDeleteTeamRequest calls the generic DeleteTeam builder with application/json body
+func NewDeleteTeamRequest(server string, body DeleteTeamJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewDeleteTeamRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewDeleteTeamRequestWithBody constructs an http.Request for the DeleteTeam method, with any body, and a specified content type
+func NewDeleteTeamRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/team"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetTeamRequest constructs an http.Request for the GetTeam method
 func NewGetTeamRequest(server string) (*http.Request, error) {
 	var err error
@@ -3421,6 +3621,73 @@ func NewChangeRoleRequestWithBody(server string, id openapi_types.UUID, contentT
 	}
 
 	operationPath := "/api/v1/team/members/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetTeamSettingsRequest constructs an http.Request for the GetTeamSettings method
+func NewGetTeamSettingsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/team/settings"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewChangeTeamSettingsRequest calls the generic ChangeTeamSettings builder with application/json body
+func NewChangeTeamSettingsRequest(server string, body ChangeTeamSettingsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewChangeTeamSettingsRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewChangeTeamSettingsRequestWithBody constructs an http.Request for the ChangeTeamSettings method, with any body, and a specified content type
+func NewChangeTeamSettingsRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/team/settings"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -3878,6 +4145,24 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/v1/system (the `GetSystemStatus` operationId).
 	GetSystemStatusWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetSystemStatusResponse, error)
 
+	// DeleteTeamWithBodyWithResponse Delete the team with all its projects, rehearsals, reports and tokens
+	//
+	// Only for owners. Nobody can undo it.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /api/v1/team (the `DeleteTeam` operationId).
+	DeleteTeamWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeleteTeamResponse, error)
+
+	// DeleteTeamWithResponse Delete the team with all its projects, rehearsals, reports and tokens
+	//
+	// Only for owners. Nobody can undo it.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /api/v1/team (the `DeleteTeam` operationId).
+	DeleteTeamWithResponse(ctx context.Context, body DeleteTeamJSONRequestBody, reqEditors ...RequestEditorFn) (*DeleteTeamResponse, error)
+
 	// GetTeamWithResponse List the people in the team
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -3938,6 +4223,31 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with PATCH /api/v1/team/members/{id} (the `ChangeRole` operationId).
 	ChangeRoleWithResponse(ctx context.Context, id openapi_types.UUID, body ChangeRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*ChangeRoleResponse, error)
+
+	// GetTeamSettingsWithResponse Read what the owners have decided
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/team/settings (the `GetTeamSettings` operationId).
+	GetTeamSettingsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetTeamSettingsResponse, error)
+
+	// ChangeTeamSettingsWithBodyWithResponse Change the settings
+	//
+	// Only for owners. Whatever is left out stays as it is.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /api/v1/team/settings (the `ChangeTeamSettings` operationId).
+	ChangeTeamSettingsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ChangeTeamSettingsResponse, error)
+
+	// ChangeTeamSettingsWithResponse Change the settings
+	//
+	// Only for owners. Whatever is left out stays as it is.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /api/v1/team/settings (the `ChangeTeamSettings` operationId).
+	ChangeTeamSettingsWithResponse(ctx context.Context, body ChangeTeamSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*ChangeTeamSettingsResponse, error)
 
 	// ListTokensWithResponse List API tokens
 	//
@@ -5252,6 +5562,47 @@ func (r GetSystemStatusResponse) ContentType() string {
 	return ""
 }
 
+type DeleteTeamResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r DeleteTeamResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteTeamResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteTeamResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteTeamResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteTeamResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetTeamResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -5465,6 +5816,102 @@ func (r ChangeRoleResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ChangeRoleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetTeamSettingsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TeamSettings
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetTeamSettingsResponse) GetJSON200() *TeamSettings {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetTeamSettingsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetTeamSettingsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetTeamSettingsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetTeamSettingsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetTeamSettingsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ChangeTeamSettingsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TeamSettings
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ChangeTeamSettingsResponse) GetJSON200() *TeamSettings {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ChangeTeamSettingsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ChangeTeamSettingsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ChangeTeamSettingsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ChangeTeamSettingsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ChangeTeamSettingsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -6121,6 +6568,36 @@ func (c *ClientWithResponses) GetSystemStatusWithResponse(ctx context.Context, r
 	return ParseGetSystemStatusResponse(rsp)
 }
 
+// DeleteTeamWithBodyWithResponse Delete the team with all its projects, rehearsals, reports and tokens
+//
+// Only for owners. Nobody can undo it.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /api/v1/team (the `DeleteTeam` operationId).
+func (c *ClientWithResponses) DeleteTeamWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeleteTeamResponse, error) {
+	rsp, err := c.DeleteTeamWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteTeamResponse(rsp)
+}
+
+// DeleteTeamWithResponse Delete the team with all its projects, rehearsals, reports and tokens
+//
+// Only for owners. Nobody can undo it.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /api/v1/team (the `DeleteTeam` operationId).
+func (c *ClientWithResponses) DeleteTeamWithResponse(ctx context.Context, body DeleteTeamJSONRequestBody, reqEditors ...RequestEditorFn) (*DeleteTeamResponse, error) {
+	rsp, err := c.DeleteTeam(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteTeamResponse(rsp)
+}
+
 // GetTeamWithResponse List the people in the team
 //
 // Returns a wrapper object for the known response body format(s).
@@ -6222,6 +6699,49 @@ func (c *ClientWithResponses) ChangeRoleWithResponse(ctx context.Context, id ope
 		return nil, err
 	}
 	return ParseChangeRoleResponse(rsp)
+}
+
+// GetTeamSettingsWithResponse Read what the owners have decided
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/team/settings (the `GetTeamSettings` operationId).
+func (c *ClientWithResponses) GetTeamSettingsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetTeamSettingsResponse, error) {
+	rsp, err := c.GetTeamSettings(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetTeamSettingsResponse(rsp)
+}
+
+// ChangeTeamSettingsWithBodyWithResponse Change the settings
+//
+// Only for owners. Whatever is left out stays as it is.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /api/v1/team/settings (the `ChangeTeamSettings` operationId).
+func (c *ClientWithResponses) ChangeTeamSettingsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ChangeTeamSettingsResponse, error) {
+	rsp, err := c.ChangeTeamSettingsWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseChangeTeamSettingsResponse(rsp)
+}
+
+// ChangeTeamSettingsWithResponse Change the settings
+//
+// Only for owners. Whatever is left out stays as it is.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /api/v1/team/settings (the `ChangeTeamSettings` operationId).
+func (c *ClientWithResponses) ChangeTeamSettingsWithResponse(ctx context.Context, body ChangeTeamSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*ChangeTeamSettingsResponse, error) {
+	rsp, err := c.ChangeTeamSettings(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseChangeTeamSettingsResponse(rsp)
 }
 
 // ListTokensWithResponse List API tokens
@@ -7178,6 +7698,35 @@ func ParseGetSystemStatusResponse(rsp *http.Response) (*GetSystemStatusResponse,
 	return response, nil
 }
 
+// ParseDeleteTeamResponse parses an HTTP response from a DeleteTeamWithResponse call
+func ParseDeleteTeamResponse(rsp *http.Response) (*DeleteTeamResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteTeamResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetTeamResponse parses an HTTP response from a GetTeamWithResponse call
 func ParseGetTeamResponse(rsp *http.Response) (*GetTeamResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -7318,6 +7867,72 @@ func ParseChangeRoleResponse(rsp *http.Response) (*ChangeRoleResponse, error) {
 	switch {
 	case rsp.StatusCode == 204:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetTeamSettingsResponse parses an HTTP response from a GetTeamSettingsWithResponse call
+func ParseGetTeamSettingsResponse(rsp *http.Response) (*GetTeamSettingsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetTeamSettingsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TeamSettings
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseChangeTeamSettingsResponse parses an HTTP response from a ChangeTeamSettingsWithResponse call
+func ParseChangeTeamSettingsResponse(rsp *http.Response) (*ChangeTeamSettingsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ChangeTeamSettingsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TeamSettings
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Problem

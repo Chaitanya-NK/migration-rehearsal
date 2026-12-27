@@ -59,7 +59,8 @@ func run(ctx context.Context) error {
 		Poll: 2 * time.Second, Lease: 30 * time.Second, Limit: 20 * time.Minute,
 		Now: time.Now, NewID: newID,
 	}
-	background := []func(context.Context) error{heartbeat.Run}
+	cleaner := app.Cleaner{DeleteOld: postgres.NewRehearsals(pool).DeleteOld, Now: time.Now, Log: log, Every: time.Hour}
+	background := []func(context.Context) error{heartbeat.Run, cleaner.Run}
 	if cfg.PrivateKey != "" {
 		host, err := github.NewApp(cfg.GitHubClientID, cfg.PrivateKey)
 		if err != nil {

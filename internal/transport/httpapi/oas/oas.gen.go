@@ -821,6 +821,22 @@ type TeamMember struct {
 	User       User `json:"user"`
 }
 
+// TeamSettings defines model for TeamSettings.
+type TeamSettings struct {
+	// KeepMonths Older rehearsals are deleted with their reports
+	KeepMonths int `json:"keepMonths"`
+
+	// Name Up to 60 characters
+	Name string `json:"name"`
+}
+
+// TeamSettingsChange defines model for TeamSettingsChange.
+type TeamSettingsChange struct {
+	// KeepMonths 3 to 60
+	KeepMonths *int    `json:"keepMonths,omitempty"`
+	Name       *string `json:"name,omitempty"`
+}
+
 // TrafficSecond The requests of the last second
 type TrafficSecond struct {
 	Answered  int     `json:"answered"`
@@ -921,6 +937,12 @@ type WatchRehearsalParams struct {
 	LastEventID *int64 `json:"Last-Event-ID,omitempty"`
 }
 
+// DeleteTeamJSONBody defines body for DeleteTeam for application/json ContentType.
+type DeleteTeamJSONBody struct {
+	// Name The name of the team. It proves that you mean it.
+	Name string `json:"name"`
+}
+
 // ChangeRoleJSONBody defines body for ChangeRole for application/json ContentType.
 type ChangeRoleJSONBody struct {
 	Role Role `json:"role"`
@@ -953,11 +975,17 @@ type UploadSchemaJSONRequestBody = SchemaUpload
 // CreateRehearsalJSONRequestBody defines body for CreateRehearsal for application/json ContentType.
 type CreateRehearsalJSONRequestBody = NewRehearsal
 
+// DeleteTeamJSONRequestBody defines body for DeleteTeam for application/json ContentType.
+type DeleteTeamJSONRequestBody DeleteTeamJSONBody
+
 // InviteJSONRequestBody defines body for Invite for application/json ContentType.
 type InviteJSONRequestBody = NewInvitation
 
 // ChangeRoleJSONRequestBody defines body for ChangeRole for application/json ContentType.
 type ChangeRoleJSONRequestBody ChangeRoleJSONBody
+
+// ChangeTeamSettingsJSONRequestBody defines body for ChangeTeamSettings for application/json ContentType.
+type ChangeTeamSettingsJSONRequestBody = TeamSettingsChange
 
 // CreateTokenJSONRequestBody defines body for CreateToken for application/json ContentType.
 type CreateTokenJSONRequestBody = NewToken
@@ -1045,6 +1073,9 @@ type ServerInterface interface {
 	// GetSystemStatus Report whether each part of the service is working
 	// (GET /api/v1/system)
 	GetSystemStatus(w http.ResponseWriter, r *http.Request)
+	// DeleteTeam Delete the team with all its projects, rehearsals, reports and tokens
+	// (DELETE /api/v1/team)
+	DeleteTeam(w http.ResponseWriter, r *http.Request)
 	// GetTeam List the people in the team
 	// (GET /api/v1/team)
 	GetTeam(w http.ResponseWriter, r *http.Request)
@@ -1060,6 +1091,12 @@ type ServerInterface interface {
 	// ChangeRole Change what somebody may do
 	// (PATCH /api/v1/team/members/{id})
 	ChangeRole(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetTeamSettings Read what the owners have decided
+	// (GET /api/v1/team/settings)
+	GetTeamSettings(w http.ResponseWriter, r *http.Request)
+	// ChangeTeamSettings Change the settings
+	// (PATCH /api/v1/team/settings)
+	ChangeTeamSettings(w http.ResponseWriter, r *http.Request)
 	// ListTokens List API tokens
 	// (GET /api/v1/tokens)
 	ListTokens(w http.ResponseWriter, r *http.Request)
@@ -1236,6 +1273,12 @@ func (_ Unimplemented) GetSystemStatus(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// DeleteTeam Delete the team with all its projects, rehearsals, reports and tokens
+// (DELETE /api/v1/team)
+func (_ Unimplemented) DeleteTeam(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetTeam List the people in the team
 // (GET /api/v1/team)
 func (_ Unimplemented) GetTeam(w http.ResponseWriter, r *http.Request) {
@@ -1263,6 +1306,18 @@ func (_ Unimplemented) RemoveMember(w http.ResponseWriter, r *http.Request, id o
 // ChangeRole Change what somebody may do
 // (PATCH /api/v1/team/members/{id})
 func (_ Unimplemented) ChangeRole(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTeamSettings Read what the owners have decided
+// (GET /api/v1/team/settings)
+func (_ Unimplemented) GetTeamSettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ChangeTeamSettings Change the settings
+// (PATCH /api/v1/team/settings)
+func (_ Unimplemented) ChangeTeamSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1943,6 +1998,20 @@ func (siw *ServerInterfaceWrapper) GetSystemStatus(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteTeam operation middleware
+func (siw *ServerInterfaceWrapper) DeleteTeam(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteTeam(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetTeam operation middleware
 func (siw *ServerInterfaceWrapper) GetTeam(w http.ResponseWriter, r *http.Request) {
 
@@ -2040,6 +2109,34 @@ func (siw *ServerInterfaceWrapper) ChangeRole(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ChangeRole(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTeamSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetTeamSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTeamSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ChangeTeamSettings operation middleware
+func (siw *ServerInterfaceWrapper) ChangeTeamSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangeTeamSettings(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2236,7 +2333,16 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/api/v1/me/organization", wrapper.SwitchTeam)
 	})
 	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/v1/team", wrapper.DeleteTeam)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/team", wrapper.GetTeam)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/team/settings", wrapper.GetTeamSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/api/v1/team/settings", wrapper.ChangeTeamSettings)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/api/v1/team/members/{id}", wrapper.RemoveMember)
@@ -3404,6 +3510,39 @@ func (response GetSystemStatusdefaultApplicationProblemPlusJSONResponse) VisitGe
 	return err
 }
 
+type DeleteTeamRequestObject struct {
+	Body *DeleteTeamJSONRequestBody
+}
+
+type DeleteTeamResponseObject interface {
+	VisitDeleteTeamResponse(w http.ResponseWriter) error
+}
+
+type DeleteTeam204Response struct {
+}
+
+func (response DeleteTeam204Response) VisitDeleteTeamResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteTeamdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteTeamdefaultApplicationProblemPlusJSONResponse) VisitDeleteTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetTeamRequestObject struct {
 }
 
@@ -3570,6 +3709,83 @@ type ChangeRoledefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response ChangeRoledefaultApplicationProblemPlusJSONResponse) VisitChangeRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamSettingsRequestObject struct {
+}
+
+type GetTeamSettingsResponseObject interface {
+	VisitGetTeamSettingsResponse(w http.ResponseWriter) error
+}
+
+type GetTeamSettings200JSONResponse TeamSettings
+
+func (response GetTeamSettings200JSONResponse) VisitGetTeamSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamSettingsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetTeamSettingsdefaultApplicationProblemPlusJSONResponse) VisitGetTeamSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeTeamSettingsRequestObject struct {
+	Body *ChangeTeamSettingsJSONRequestBody
+}
+
+type ChangeTeamSettingsResponseObject interface {
+	VisitChangeTeamSettingsResponse(w http.ResponseWriter) error
+}
+
+type ChangeTeamSettings200JSONResponse TeamSettings
+
+func (response ChangeTeamSettings200JSONResponse) VisitChangeTeamSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeTeamSettingsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ChangeTeamSettingsdefaultApplicationProblemPlusJSONResponse) VisitChangeTeamSettingsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -3776,6 +3992,9 @@ type StrictServerInterface interface {
 	// GetSystemStatus Report whether each part of the service is working
 	// (GET /api/v1/system)
 	GetSystemStatus(ctx context.Context, request GetSystemStatusRequestObject) (GetSystemStatusResponseObject, error)
+	// DeleteTeam Delete the team with all its projects, rehearsals, reports and tokens
+	// (DELETE /api/v1/team)
+	DeleteTeam(ctx context.Context, request DeleteTeamRequestObject) (DeleteTeamResponseObject, error)
 	// GetTeam List the people in the team
 	// (GET /api/v1/team)
 	GetTeam(ctx context.Context, request GetTeamRequestObject) (GetTeamResponseObject, error)
@@ -3791,6 +4010,12 @@ type StrictServerInterface interface {
 	// ChangeRole Change what somebody may do
 	// (PATCH /api/v1/team/members/{id})
 	ChangeRole(ctx context.Context, request ChangeRoleRequestObject) (ChangeRoleResponseObject, error)
+	// GetTeamSettings Read what the owners have decided
+	// (GET /api/v1/team/settings)
+	GetTeamSettings(ctx context.Context, request GetTeamSettingsRequestObject) (GetTeamSettingsResponseObject, error)
+	// ChangeTeamSettings Change the settings
+	// (PATCH /api/v1/team/settings)
+	ChangeTeamSettings(ctx context.Context, request ChangeTeamSettingsRequestObject) (ChangeTeamSettingsResponseObject, error)
 	// ListTokens List API tokens
 	// (GET /api/v1/tokens)
 	ListTokens(ctx context.Context, request ListTokensRequestObject) (ListTokensResponseObject, error)
@@ -4582,6 +4807,37 @@ func (sh *strictHandler) GetSystemStatus(w http.ResponseWriter, r *http.Request)
 	}
 }
 
+// DeleteTeam operation middleware
+func (sh *strictHandler) DeleteTeam(w http.ResponseWriter, r *http.Request) {
+	var request DeleteTeamRequestObject
+
+	var body DeleteTeamJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteTeam(ctx, request.(DeleteTeamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteTeam")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteTeamResponseObject); ok {
+		if err := validResponse.VisitDeleteTeamResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetTeam operation middleware
 func (sh *strictHandler) GetTeam(w http.ResponseWriter, r *http.Request) {
 	var request GetTeamRequestObject
@@ -4715,6 +4971,61 @@ func (sh *strictHandler) ChangeRole(w http.ResponseWriter, r *http.Request, id o
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ChangeRoleResponseObject); ok {
 		if err := validResponse.VisitChangeRoleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTeamSettings operation middleware
+func (sh *strictHandler) GetTeamSettings(w http.ResponseWriter, r *http.Request) {
+	var request GetTeamSettingsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTeamSettings(ctx, request.(GetTeamSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTeamSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTeamSettingsResponseObject); ok {
+		if err := validResponse.VisitGetTeamSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ChangeTeamSettings operation middleware
+func (sh *strictHandler) ChangeTeamSettings(w http.ResponseWriter, r *http.Request) {
+	var request ChangeTeamSettingsRequestObject
+
+	var body ChangeTeamSettingsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ChangeTeamSettings(ctx, request.(ChangeTeamSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeTeamSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ChangeTeamSettingsResponseObject); ok {
+		if err := validResponse.VisitChangeTeamSettingsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

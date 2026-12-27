@@ -251,3 +251,76 @@ func TestTeamRaces(t *testing.T) {
 		t.Errorf("after a week: %v", err)
 	}
 }
+
+func TestTeamSettings(t *testing.T) {
+	owner, address, pool := newAPI(t)
+	ctx := t.Context()
+	p := newProject(t, owner, "storefront")
+	secret, _ := invite(t, owner, "member", "")
+	token, _, err := newAccounts(pool).SignIn(ctx, account.Profile{GitHubID: 6, Login: "mei"}, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	member := clientWithToken(t, address, token)
+
+	changed, err := owner.ChangeTeamSettingsWithResponse(ctx, apiclient.TeamSettingsChange{Name: ptr(" Northwind ")})
+	if err != nil || changed.JSON200 == nil || changed.JSON200.Name != "Northwind" || changed.JSON200.KeepMonths != 12 || me(t, member).Organization.Name != "Northwind" {
+		t.Errorf("rename: %v, %s", err, changed.Body)
+	}
+	for name, change := range map[string]apiclient.TeamSettingsChange{"no name": {Name: ptr(" ")}, "too short": {KeepMonths: ptr(2)}, "too long": {KeepMonths: ptr(61)}} {
+		bad, err := owner.ChangeTeamSettingsWithResponse(ctx, change)
+		status(t, name, bad, err, http.StatusBadRequest)
+	}
+	r1, err := member.ChangeTeamSettingsWithResponse(ctx, apiclient.TeamSettingsChange{Name: ptr("mine")})
+	status(t, "a member renames", r1, err, http.StatusForbidden)
+	r2, err := member.DeleteTeamWithResponse(ctx, apiclient.DeleteTeamJSONRequestBody{Name: "Northwind"})
+	status(t, "a member deletes the team", r2, err, http.StatusForbidden)
+
+	// Four months ago: one is over, with a safer version, and one still runs.
+	create := func(name string) uuid.UUID {
+		t.Helper()
+		res, err := owner.CreateRehearsalWithResponse(ctx, apiclient.NewRehearsal{Name: name, MigrationSql: "SELECT 1", ProjectId: &p.Id})
+		status(t, "create", res, err, http.StatusCreated)
+		return res.JSON201.Id
+	}
+	old, running, fresh := create("old"), create("running"), create("fresh")
+	for _, sql := range []string{
+		"UPDATE rehearsals SET created_at = now() - interval '4 months' WHERE name <> 'fresh'",
+		"UPDATE rehearsals SET status = 'finished' WHERE name <> 'running'",
+		"INSERT INTO rehearsals (id, name, status, schema_sql, migration_sql, postgres_version, table_rows, traffic_rate, one_transaction, created_at, safer_of, org_id) " +
+			"SELECT gen_random_uuid(), name, status, schema_sql, migration_sql, postgres_version, table_rows, traffic_rate, one_transaction, now(), id, org_id FROM rehearsals WHERE name = 'old'",
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cleaner := app.Cleaner{DeleteOld: postgres.NewRehearsals(pool).DeleteOld, Now: time.Now}
+	if n, err := cleaner.Clean(ctx); err != nil || n != 0 {
+		t.Errorf("with 12 months, it deleted %d, %v", n, err)
+	}
+	r3, err := owner.ChangeTeamSettingsWithResponse(ctx, apiclient.TeamSettingsChange{KeepMonths: ptr(3)})
+	status(t, "keep less", r3, err, http.StatusOK)
+	if n, err := cleaner.Clean(ctx); err != nil || n != 1 {
+		t.Errorf("with 3 months, it deleted %d, %v", n, err)
+	}
+	for id, want := range map[uuid.UUID]int{old: http.StatusNotFound, running: http.StatusOK, fresh: http.StatusOK} {
+		got, err := owner.GetRehearsalWithResponse(ctx, id)
+		status(t, "after cleaning, "+id.String(), got, err, want)
+	}
+	log, err := owner.ListAuditEventsWithResponse(ctx, &apiclient.ListAuditEventsParams{Search: ptr("settings")})
+	if err != nil || len(log.JSON200.Items) != 2 || log.JSON200.Items[0].Target != "Northwind: keep reports for 3 months" || !strings.HasPrefix(log.JSON200.Items[1].Target, "Northwind: was called ") {
+		t.Errorf("log: %v, %s", err, log.Body)
+	}
+
+	r4, err := owner.DeleteTeamWithResponse(ctx, apiclient.DeleteTeamJSONRequestBody{Name: "northwind"})
+	status(t, "deleting with a wrong name", r4, err, http.StatusBadRequest)
+	r5, err := owner.DeleteTeamWithResponse(ctx, apiclient.DeleteTeamJSONRequestBody{Name: "Northwind"})
+	status(t, "deleting the team", r5, err, http.StatusNoContent)
+	r6, err := member.GetMeWithResponse(ctx)
+	status(t, "a member afterwards", r6, err, http.StatusUnauthorized)
+	var left int
+	err = pool.QueryRow(ctx, "SELECT (SELECT count(*) FROM rehearsals) + (SELECT count(*) FROM projects) + (SELECT count(*) FROM audit_events) + (SELECT count(*) FROM rehearsal_jobs)").Scan(&left)
+	if err != nil || left != 0 {
+		t.Errorf("%d rows are left, %v", left, err)
+	}
+}

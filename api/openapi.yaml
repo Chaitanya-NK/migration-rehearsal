@@ -101,6 +101,52 @@ paths:
               schema: { $ref: "#/components/schemas/Team" }
         default:
           $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteTeam
+      summary: Delete the team with all its projects, rehearsals, reports and tokens
+      description: Only for owners. Nobody can undo it.
+      tags: [team]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string, description: The name of the team. It proves that you mean it. } } }
+      responses:
+        "204":
+          description: Done
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/team/settings:
+    get:
+      operationId: getTeamSettings
+      summary: Read what the owners have decided
+      tags: [team]
+      responses:
+        "200":
+          description: The settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamSettings" }
+        default:
+          $ref: "#/components/responses/Problem"
+    patch:
+      operationId: changeTeamSettings
+      summary: Change the settings
+      description: Only for owners. Whatever is left out stays as it is.
+      tags: [team]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TeamSettingsChange" }
+      responses:
+        "200":
+          description: The new settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamSettings" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/v1/team/members/{id}:
     patch:
       operationId: changeRole
@@ -694,6 +740,17 @@ components:
           type: array
           description: The links that nobody has used yet. Empty unless you are an owner.
           items: { $ref: "#/components/schemas/Invitation" }
+    TeamSettings:
+      type: object
+      required: [name, keepMonths]
+      properties:
+        name: { type: string, description: Up to 60 characters }
+        keepMonths: { type: integer, description: Older rehearsals are deleted with their reports }
+    TeamSettingsChange:
+      type: object
+      properties:
+        name: { type: string }
+        keepMonths: { type: integer, description: 3 to 60 }
     ApiToken:
       type: object
       required: [id, name, hint, canRun, user, createdAt, expiresAt]
