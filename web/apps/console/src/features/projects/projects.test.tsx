@@ -152,3 +152,57 @@ test("asks before it deletes a project", async () => {
   await waitFor(() => expect(router.state.location.pathname).toBe("/projects"));
   expect(requests.some((r) => r.method === "DELETE" && r.path === "/projects/p1")).toBe(true);
 });
+
+const quiet = (path: string) => {
+  if (path === "/rehearsals") return Response.json({ items: [] });
+  return path === "/projects/p1" ? Response.json(project) : undefined;
+};
+
+test("says what is missing before a repository can be connected", async () => {
+  answer = (_, path) => quiet(path) ?? Response.json({ available: false, repositories: [] });
+  open("/projects/p1");
+  expect(await screen.findByText("This server is not connected to GitHub yet")).toBeTruthy();
+  cleanup();
+  const installUrl = "https://github.com/apps/x/installations/new";
+  answer = (_, path) =>
+    quiet(path) ?? Response.json({ available: true, installUrl, repositories: [] });
+  open("/projects/p1");
+  const link = await screen.findByRole("link", { name: /Choose repositories at GitHub/ });
+  expect(link.getAttribute("href")).toBe(installUrl);
+});
+
+test("changes and disconnects a repository", async () => {
+  const repository = { id: 70, name: "asha/storefront", folder: "db", failDangerous: true };
+  const connected = { ...project, repository: { ...repository, problem: "GitHub says no." } };
+  answer = (method, path, body) => {
+    if (method === "PUT")
+      return Response.json({ ...project, repository: { ...repository, ...(body as object) } });
+    if (method === "DELETE") return Response.json(project);
+    if (path === "/projects/p1") return Response.json(connected);
+    return (
+      quiet(path) ??
+      Response.json({
+        available: true,
+        repositories: [{ id: 70, name: "asha/storefront", private: true }],
+      })
+    );
+  };
+  open("/projects/p1");
+  expect(await screen.findByText("GitHub says no.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  fireEvent.change(await screen.findByLabelText("Migrations folder"), {
+    target: { value: "sql" },
+  });
+  fireEvent.click(screen.getByRole("switch", { name: /Fail the check/ }));
+  const card = screen.getByRole("heading", { name: "Pull requests" }).closest("section")!;
+  fireEvent.click(within(card).getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText("sql")).toBeTruthy();
+  expect(requests.find((r) => r.method === "PUT")).toEqual({
+    method: "PUT",
+    path: "/projects/p1/repository",
+    body: { repositoryId: 70, folder: "sql", failDangerous: false },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+  expect(await screen.findByRole("button", { name: "Connect" })).toBeTruthy();
+});

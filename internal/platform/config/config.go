@@ -23,6 +23,7 @@ type Common struct {
 // API holds the settings for cmd/api.
 type API struct {
 	Common
+	GitHubApp
 	Addr             string        `env:"API_ADDR" envDefault:":8080"`
 	ShutdownTimeout  time.Duration `env:"SHUTDOWN_TIMEOUT" envDefault:"15s"`
 	WorkerStaleAfter time.Duration `env:"WORKER_STALE_AFTER" envDefault:"20s"`
@@ -31,6 +32,18 @@ type API struct {
 	GitHubClientID     string   `env:"GITHUB_CLIENT_ID"`
 	GitHubClientSecret string   `env:"GITHUB_CLIENT_SECRET,unset"`
 	SignInAllowed      []string `env:"SIGN_IN_ALLOWED"` // GitHub logins, or "*" for everybody
+}
+
+// GitHubApp holds what is needed to check pull requests.
+type GitHubApp struct {
+	PrivateKey string `env:"GITHUB_PRIVATE_KEY,unset"` // the .pem file, as it is or in base64
+}
+
+func (c GitHubApp) validate(clientID string) error {
+	if c.PrivateKey != "" && clientID == "" {
+		return errors.New("GITHUB_PRIVATE_KEY also needs GITHUB_CLIENT_ID")
+	}
+	return nil
 }
 
 // HasGitHub reports whether people can sign in with GitHub.
@@ -46,6 +59,12 @@ func (c API) Secure() bool { return strings.HasPrefix(c.PublicURL, "https://") }
 // Worker holds the settings for cmd/worker.
 type Worker struct {
 	Common
+	GitHubApp
+	GitHubClientID string `env:"GITHUB_CLIENT_ID"`
+	// PublicURL is for the links in the checks of pull requests.
+	PublicURL string `env:"PUBLIC_URL" envDefault:"http://localhost:5173"`
+	// GitHubEvery is how often to look for pull requests in each repository.
+	GitHubEvery time.Duration `env:"GITHUB_EVERY" envDefault:"30s"`
 	// ID must differ between workers, because a worker cleans up after an earlier
 	// one with the same ID. The default is the name of the machine.
 	ID                string        `env:"WORKER_ID"`
@@ -86,17 +105,14 @@ func (c API) validate() error {
 	return errors.Join(
 		c.Common.validate(),
 		c.validateSignIn(),
+		c.GitHubApp.validate(c.GitHubClientID),
 		positive("SHUTDOWN_TIMEOUT", c.ShutdownTimeout),
 		positive("WORKER_STALE_AFTER", c.WorkerStaleAfter),
 	)
 }
 
 func (c API) validateSignIn() error {
-	var errs []error
-	u, err := url.Parse(c.PublicURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || (u.Path != "" && u.Path != "/") {
-		errs = append(errs, errors.New("PUBLIC_URL must look like https://rehearsal.example.com"))
-	}
+	errs := []error{publicURL(c.PublicURL)}
 	if (c.GitHubClientID == "") != (c.GitHubClientSecret == "") {
 		errs = append(errs, errors.New("set both GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET, or neither"))
 	}
@@ -115,7 +131,21 @@ func (c API) validateSignIn() error {
 }
 
 func (c Worker) validate() error {
-	return errors.Join(c.Common.validate(), positive("WORKER_HEARTBEAT_INTERVAL", c.HeartbeatInterval))
+	return errors.Join(
+		c.Common.validate(),
+		publicURL(c.PublicURL),
+		c.GitHubApp.validate(c.GitHubClientID),
+		positive("GITHUB_EVERY", c.GitHubEvery),
+		positive("WORKER_HEARTBEAT_INTERVAL", c.HeartbeatInterval),
+	)
+}
+
+func publicURL(address string) error {
+	u, err := url.Parse(address)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || (u.Path != "" && u.Path != "/") {
+		return errors.New("PUBLIC_URL must look like https://rehearsal.example.com")
+	}
+	return nil
 }
 
 func positive(name string, d time.Duration) error {

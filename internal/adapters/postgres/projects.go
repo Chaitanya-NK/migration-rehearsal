@@ -126,6 +126,17 @@ func (s Projects) Get(ctx context.Context, orgID, id string) (*project.Project, 
 			Number: int(v.Number), Size: int(v.Size), Tables: int(v.Tables), UploadedBy: v.UploadedBy, CreatedAt: v.CreatedAt.UTC(),
 		})
 	}
+	link, err := s.q.GetProjectRepository(ctx, key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &p, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the repository: %w", err)
+	}
+	p.Repository = &project.Connection{
+		Repository: project.Repository{ID: link.RepositoryID, InstallationID: link.InstallationID, Name: link.Name},
+		Folder:     link.Folder, FailDangerous: link.FailDangerous, ConnectedBy: idText(link.ConnectedBy), LookedAt: utc(link.LookedAt), Problem: link.Problem,
+	}
 	return &p, nil
 }
 

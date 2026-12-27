@@ -38,6 +38,20 @@ type Project struct {
 	CreatedAt       time.Time
 }
 
+// Where the migrations of a project are. A worker looks there for pull requests.
+type ProjectRepository struct {
+	ProjectID      uuid.UUID
+	RepositoryID   int64
+	InstallationID int64
+	Name           string
+	Folder         string
+	FailDangerous  bool
+	ConnectedBy    *uuid.UUID
+	LookedAt       *time.Time
+	// Why the last look failed. Empty if it worked.
+	Problem string
+}
+
 type ProjectSchema struct {
 	ID        uuid.UUID
 	ProjectID uuid.UUID
@@ -49,6 +63,30 @@ type ProjectSchema struct {
 	Checksum   []byte
 	UploadedBy *uuid.UUID
 	CreatedAt  time.Time
+}
+
+// One for each commit at the end of a pull request that we have seen.
+type PullRequestCheck struct {
+	ID             uuid.UUID
+	ProjectID      *uuid.UUID
+	RepositoryID   int64
+	InstallationID int64
+	Repository     string
+	Folder         string
+	FailDangerous  bool
+	Name           string
+	Number         int32
+	Title          string
+	HeadSha        string
+	Files          []byte
+	Problem        string
+	// Missing if there is nothing to rehearse, or if there is a problem.
+	RehearsalID *uuid.UUID
+	GithubID    int64
+	// What GitHub knows. We report again when the rehearsal has moved on.
+	Reported  string
+	ReportAt  time.Time
+	CreatedAt time.Time
 }
 
 // One row per rehearsal that somebody asked for.

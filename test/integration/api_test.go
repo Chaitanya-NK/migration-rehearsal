@@ -43,9 +43,16 @@ func newBrowser(t *testing.T) *http.Client {
 // newAPI serves the real API, on a real database.
 func newAPI(t *testing.T) (*apiclient.ClientWithResponses, site, *pgxpool.Pool) {
 	t.Helper()
+	return newAPIWith(t, nil)
+}
+
+// newAPIWith also takes GitHub, which may be nil.
+func newAPIWith(t *testing.T, host app.CodeHost) (*apiclient.ClientWithResponses, site, *pgxpool.Pool) {
+	t.Helper()
 	pool, _ := newDatabase(t)
 	newID := func() string { return uuid.Must(uuid.NewV7()).String() }
 	projects := postgres.NewProjects(pool)
+	projectService := app.Projects{Store: projects, Now: time.Now, NewID: newID, CountTables: seed.CountTables}
 	srv := httptest.NewUnstartedServer(httpapi.New(httpapi.Deps{
 		Log: slog.New(slog.DiscardHandler), Database: pool,
 		Auth: httpapi.Auth{Local: true, Accounts: app.Accounts{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID}},
@@ -57,7 +64,8 @@ func newAPI(t *testing.T) (*apiclient.ClientWithResponses, site, *pgxpool.Pool) 
 				return []rehearsal.Hint{{Note: rehearsal.Note{Line: 1, Text: fmt.Sprint(sql, one)}}}
 			},
 		},
-		Projects: app.Projects{Store: projects, Now: time.Now, NewID: newID, CountTables: seed.CountTables},
+		Projects:     projectService,
+		Repositories: app.Repositories{Host: host, Store: postgres.NewPullRequests(pool), Projects: projectService},
 	}))
 	srv.Config.ReadTimeout = 3 * time.Second // a live stream must survive this
 	srv.Start()

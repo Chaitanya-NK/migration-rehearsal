@@ -236,6 +236,20 @@ type ComponentName string
 // ComponentState defines model for ComponentState.
 type ComponentState string
 
+// Connection Missing if no repository is connected
+type Connection struct {
+	FailDangerous bool   `json:"failDangerous"`
+	Folder        string `json:"folder"`
+	Id            int64  `json:"id"`
+
+	// LookedAt Missing before the first look
+	LookedAt *time.Time `json:"lookedAt,omitempty"`
+	Name     string     `json:"name"`
+
+	// Problem Why the last look failed. Missing if it worked.
+	Problem *string `json:"problem,omitempty"`
+}
+
 // Finding defines model for Finding.
 type Finding struct {
 	Level FindingLevel `json:"level"`
@@ -303,6 +317,16 @@ type Me struct {
 	User         User         `json:"user"`
 }
 
+// NewConnection defines model for NewConnection.
+type NewConnection struct {
+	// FailDangerous Let the check fail if a migration is dangerous
+	FailDangerous *bool `json:"failDangerous,omitempty"`
+
+	// Folder Where the migrations are, such as db/migrations. Empty for the whole repository.
+	Folder       *string `json:"folder,omitempty"`
+	RepositoryId int64   `json:"repositoryId"`
+}
+
 // NewProject defines model for NewProject.
 type NewProject struct {
 	// Name Up to 60 characters. No two projects can have the same one.
@@ -362,6 +386,9 @@ type Project struct {
 	Id        openapi_types.UUID `json:"id"`
 	Name      string             `json:"name"`
 
+	// Repository Missing if no repository is connected
+	Repository *Connection `json:"repository,omitempty"`
+
 	// Schemas Newest first. The first one is in use.
 	Schemas []ProjectSchema `json:"schemas"`
 
@@ -405,6 +432,14 @@ type ProjectSummary struct {
 	Settings RehearsalSettings `json:"settings"`
 }
 
+// PullRequest Where the migration comes from. Missing if somebody started the rehearsal by hand.
+type PullRequest struct {
+	Number     int    `json:"number"`
+	Repository string `json:"repository"`
+	Title      string `json:"title"`
+	Url        string `json:"url"`
+}
+
 // Rehearsal defines model for Rehearsal.
 type Rehearsal struct {
 	CreatedAt  time.Time          `json:"createdAt"`
@@ -422,6 +457,9 @@ type Rehearsal struct {
 	// Project The name of the project
 	Project   *string             `json:"project,omitempty"`
 	ProjectId *openapi_types.UUID `json:"projectId,omitempty"`
+
+	// PullRequest Where the migration comes from. Missing if somebody started the rehearsal by hand.
+	PullRequest *PullRequest `json:"pullRequest,omitempty"`
 
 	// SaferId The latest rehearsal of a safer version. Missing if there is none.
 	SaferId *openapi_types.UUID `json:"saferId,omitempty"`
@@ -519,9 +557,12 @@ type RehearsalSummary struct {
 	// Project The name of the project
 	Project   *string             `json:"project,omitempty"`
 	ProjectId *openapi_types.UUID `json:"projectId,omitempty"`
-	StartedAt *time.Time          `json:"startedAt,omitempty"`
-	Status    RehearsalStatus     `json:"status"`
-	Verdict   *Verdict            `json:"verdict,omitempty"`
+
+	// PullRequest Where the migration comes from. Missing if somebody started the rehearsal by hand.
+	PullRequest *PullRequest    `json:"pullRequest,omitempty"`
+	StartedAt   *time.Time      `json:"startedAt,omitempty"`
+	Status      RehearsalStatus `json:"status"`
+	Verdict     *Verdict        `json:"verdict,omitempty"`
 }
 
 // Report defines model for Report.
@@ -538,6 +579,26 @@ type Report struct {
 	Statements []StatementReport `json:"statements"`
 	Tables     []TableReport     `json:"tables"`
 	Verdict    Verdict           `json:"verdict"`
+}
+
+// Repository defines model for Repository.
+type Repository struct {
+	// Id The number that GitHub uses
+	Id int64 `json:"id"`
+
+	// Name Example: asha/storefront
+	Name    string `json:"name"`
+	Private bool   `json:"private"`
+}
+
+// RepositoryChoice defines model for RepositoryChoice.
+type RepositoryChoice struct {
+	// Available False if the server has no key for GitHub
+	Available bool `json:"available"`
+
+	// InstallUrl The page at GitHub where you choose what the app may see
+	InstallUrl   *string      `json:"installUrl,omitempty"`
+	Repositories []Repository `json:"repositories"`
 }
 
 // RequestReport defines model for RequestReport.
@@ -718,6 +779,9 @@ type CreateProjectJSONRequestBody = NewProject
 // UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
 type UpdateProjectJSONRequestBody = ProjectChange
 
+// ConnectRepositoryJSONRequestBody defines body for ConnectRepository for application/json ContentType.
+type ConnectRepositoryJSONRequestBody = NewConnection
+
 // UploadSchemaJSONRequestBody defines body for UploadSchema for application/json ContentType.
 type UploadSchemaJSONRequestBody = SchemaUpload
 
@@ -756,6 +820,12 @@ type ServerInterface interface {
 	// UpdateProject Change the name or the test conditions
 	// (PATCH /api/v1/projects/{id})
 	UpdateProject(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// DisconnectRepository Stop looking at pull requests
+	// (DELETE /api/v1/projects/{id}/repository)
+	DisconnectRepository(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ConnectRepository Rehearse the migrations of pull requests in a repository
+	// (PUT /api/v1/projects/{id}/repository)
+	ConnectRepository(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// UploadSchema Upload a newer schema
 	// (POST /api/v1/projects/{id}/schemas)
 	UploadSchema(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -783,6 +853,9 @@ type ServerInterface interface {
 	// RehearseSafer Rehearse the safer version that a report suggests
 	// (POST /api/v1/rehearsals/{id}/safer)
 	RehearseSafer(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ListRepositories List the repositories that can be connected
+	// (GET /api/v1/repositories)
+	ListRepositories(w http.ResponseWriter, r *http.Request)
 	// GetSystemStatus Report whether each part of the service is working
 	// (GET /api/v1/system)
 	GetSystemStatus(w http.ResponseWriter, r *http.Request)
@@ -851,6 +924,18 @@ func (_ Unimplemented) UpdateProject(w http.ResponseWriter, r *http.Request, id 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// DisconnectRepository Stop looking at pull requests
+// (DELETE /api/v1/projects/{id}/repository)
+func (_ Unimplemented) DisconnectRepository(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ConnectRepository Rehearse the migrations of pull requests in a repository
+// (PUT /api/v1/projects/{id}/repository)
+func (_ Unimplemented) ConnectRepository(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // UploadSchema Upload a newer schema
 // (POST /api/v1/projects/{id}/schemas)
 func (_ Unimplemented) UploadSchema(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
@@ -902,6 +987,12 @@ func (_ Unimplemented) GetReport(w http.ResponseWriter, r *http.Request, id open
 // RehearseSafer Rehearse the safer version that a report suggests
 // (POST /api/v1/rehearsals/{id}/safer)
 func (_ Unimplemented) RehearseSafer(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListRepositories List the repositories that can be connected
+// (GET /api/v1/repositories)
+func (_ Unimplemented) ListRepositories(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1087,6 +1178,58 @@ func (siw *ServerInterfaceWrapper) UpdateProject(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateProject(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DisconnectRepository operation middleware
+func (siw *ServerInterfaceWrapper) DisconnectRepository(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DisconnectRepository(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConnectRepository operation middleware
+func (siw *ServerInterfaceWrapper) ConnectRepository(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConnectRepository(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1389,6 +1532,20 @@ func (siw *ServerInterfaceWrapper) RehearseSafer(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ListRepositories operation middleware
+func (siw *ServerInterfaceWrapper) ListRepositories(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRepositories(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetSystemStatus operation middleware
 func (siw *ServerInterfaceWrapper) GetSystemStatus(w http.ResponseWriter, r *http.Request) {
 
@@ -1549,6 +1706,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/projects/{id}/schemas", wrapper.UploadSchema)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/v1/projects/{id}/repository", wrapper.DisconnectRepository)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/v1/projects/{id}/repository", wrapper.ConnectRepository)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/repositories", wrapper.ListRepositories)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/hints", wrapper.GetHints)
@@ -1979,6 +2145,85 @@ func (response UpdateProjectdefaultApplicationProblemPlusJSONResponse) VisitUpda
 	return err
 }
 
+type DisconnectRepositoryRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DisconnectRepositoryResponseObject interface {
+	VisitDisconnectRepositoryResponse(w http.ResponseWriter) error
+}
+
+type DisconnectRepository200JSONResponse Project
+
+func (response DisconnectRepository200JSONResponse) VisitDisconnectRepositoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisconnectRepositorydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DisconnectRepositorydefaultApplicationProblemPlusJSONResponse) VisitDisconnectRepositoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectRepositoryRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *ConnectRepositoryJSONRequestBody
+}
+
+type ConnectRepositoryResponseObject interface {
+	VisitConnectRepositoryResponse(w http.ResponseWriter) error
+}
+
+type ConnectRepository200JSONResponse Project
+
+func (response ConnectRepository200JSONResponse) VisitConnectRepositoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectRepositorydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ConnectRepositorydefaultApplicationProblemPlusJSONResponse) VisitConnectRepositoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UploadSchemaRequestObject struct {
 	Id   openapi_types.UUID `json:"id"`
 	Body *UploadSchemaJSONRequestBody
@@ -2360,6 +2605,44 @@ func (response RehearseSaferdefaultApplicationProblemPlusJSONResponse) VisitRehe
 	return err
 }
 
+type ListRepositoriesRequestObject struct {
+}
+
+type ListRepositoriesResponseObject interface {
+	VisitListRepositoriesResponse(w http.ResponseWriter) error
+}
+
+type ListRepositories200JSONResponse RepositoryChoice
+
+func (response ListRepositories200JSONResponse) VisitListRepositoriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRepositoriesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListRepositoriesdefaultApplicationProblemPlusJSONResponse) VisitListRepositoriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSystemStatusRequestObject struct {
 }
 
@@ -2430,6 +2713,12 @@ type StrictServerInterface interface {
 	// UpdateProject Change the name or the test conditions
 	// (PATCH /api/v1/projects/{id})
 	UpdateProject(ctx context.Context, request UpdateProjectRequestObject) (UpdateProjectResponseObject, error)
+	// DisconnectRepository Stop looking at pull requests
+	// (DELETE /api/v1/projects/{id}/repository)
+	DisconnectRepository(ctx context.Context, request DisconnectRepositoryRequestObject) (DisconnectRepositoryResponseObject, error)
+	// ConnectRepository Rehearse the migrations of pull requests in a repository
+	// (PUT /api/v1/projects/{id}/repository)
+	ConnectRepository(ctx context.Context, request ConnectRepositoryRequestObject) (ConnectRepositoryResponseObject, error)
 	// UploadSchema Upload a newer schema
 	// (POST /api/v1/projects/{id}/schemas)
 	UploadSchema(ctx context.Context, request UploadSchemaRequestObject) (UploadSchemaResponseObject, error)
@@ -2457,6 +2746,9 @@ type StrictServerInterface interface {
 	// RehearseSafer Rehearse the safer version that a report suggests
 	// (POST /api/v1/rehearsals/{id}/safer)
 	RehearseSafer(ctx context.Context, request RehearseSaferRequestObject) (RehearseSaferResponseObject, error)
+	// ListRepositories List the repositories that can be connected
+	// (GET /api/v1/repositories)
+	ListRepositories(ctx context.Context, request ListRepositoriesRequestObject) (ListRepositoriesResponseObject, error)
 	// GetSystemStatus Report whether each part of the service is working
 	// (GET /api/v1/system)
 	GetSystemStatus(ctx context.Context, request GetSystemStatusRequestObject) (GetSystemStatusResponseObject, error)
@@ -2771,6 +3063,65 @@ func (sh *strictHandler) UpdateProject(w http.ResponseWriter, r *http.Request, i
 	}
 }
 
+// DisconnectRepository operation middleware
+func (sh *strictHandler) DisconnectRepository(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DisconnectRepositoryRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DisconnectRepository(ctx, request.(DisconnectRepositoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DisconnectRepository")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DisconnectRepositoryResponseObject); ok {
+		if err := validResponse.VisitDisconnectRepositoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConnectRepository operation middleware
+func (sh *strictHandler) ConnectRepository(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request ConnectRepositoryRequestObject
+
+	request.Id = id
+
+	var body ConnectRepositoryJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ConnectRepository(ctx, request.(ConnectRepositoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConnectRepository")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConnectRepositoryResponseObject); ok {
+		if err := validResponse.VisitConnectRepositoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // UploadSchema operation middleware
 func (sh *strictHandler) UploadSchema(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request UploadSchemaRequestObject
@@ -3009,6 +3360,30 @@ func (sh *strictHandler) RehearseSafer(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RehearseSaferResponseObject); ok {
 		if err := validResponse.VisitRehearseSaferResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRepositories operation middleware
+func (sh *strictHandler) ListRepositories(w http.ResponseWriter, r *http.Request) {
+	var request ListRepositoriesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListRepositories(ctx, request.(ListRepositoriesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRepositories")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRepositoriesResponseObject); ok {
+		if err := validResponse.VisitListRepositoriesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

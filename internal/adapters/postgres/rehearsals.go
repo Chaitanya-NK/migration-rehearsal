@@ -67,6 +67,7 @@ func (s Rehearsals) Get(ctx context.Context, orgID, id string) (*rehearsal.Rehea
 	}
 	r := toRehearsal(row.Rehearsal)
 	r.Project = row.Project
+	r.PullRequest = pullRequest(row.Repository, row.PullNumber, row.PullTitle)
 	if row.SaferID != uuid.Nil {
 		r.SaferID = row.SaferID.String()
 	}
@@ -102,6 +103,7 @@ func (s Rehearsals) List(ctx context.Context, orgID string, filter rehearsal.Fil
 			ID: row.ID.String(), Status: rehearsal.Status(row.Status), Verdict: rehearsal.Verdict(row.Verdict),
 			LongestWaitMs: row.LongestWaitMs, CreatedAt: row.CreatedAt.UTC(), StartedAt: utc(row.StartedAt), FinishedAt: utc(row.FinishedAt),
 			Spec: rehearsal.Spec{Name: row.Name}, ProjectID: idText(row.ProjectID), Project: row.Project,
+			PullRequest: pullRequest(row.Repository, row.PullNumber, row.PullTitle),
 		})
 	}
 	return out, nil
@@ -216,6 +218,13 @@ func toRehearsal(row dbgen.Rehearsal) rehearsal.Rehearsal {
 			},
 		},
 	}
+}
+
+func pullRequest(repository string, number int32, title string) *rehearsal.PullRequest {
+	if number == 0 {
+		return nil
+	}
+	return &rehearsal.PullRequest{Repository: repository, Number: int(number), Title: title}
 }
 
 func utc(t *time.Time) *time.Time {

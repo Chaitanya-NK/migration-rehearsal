@@ -235,6 +235,20 @@ type ComponentName string
 // ComponentState defines model for ComponentState.
 type ComponentState string
 
+// Connection Missing if no repository is connected
+type Connection struct {
+	FailDangerous bool   `json:"failDangerous"`
+	Folder        string `json:"folder"`
+	Id            int64  `json:"id"`
+
+	// LookedAt Missing before the first look
+	LookedAt *time.Time `json:"lookedAt,omitempty"`
+	Name     string     `json:"name"`
+
+	// Problem Why the last look failed. Missing if it worked.
+	Problem *string `json:"problem,omitempty"`
+}
+
 // Finding defines model for Finding.
 type Finding struct {
 	Level FindingLevel `json:"level"`
@@ -302,6 +316,16 @@ type Me struct {
 	User         User         `json:"user"`
 }
 
+// NewConnection defines model for NewConnection.
+type NewConnection struct {
+	// FailDangerous Let the check fail if a migration is dangerous
+	FailDangerous *bool `json:"failDangerous,omitempty"`
+
+	// Folder Where the migrations are, such as db/migrations. Empty for the whole repository.
+	Folder       *string `json:"folder,omitempty"`
+	RepositoryId int64   `json:"repositoryId"`
+}
+
 // NewProject defines model for NewProject.
 type NewProject struct {
 	// Name Up to 60 characters. No two projects can have the same one.
@@ -361,6 +385,9 @@ type Project struct {
 	Id        openapi_types.UUID `json:"id"`
 	Name      string             `json:"name"`
 
+	// Repository Missing if no repository is connected
+	Repository *Connection `json:"repository,omitempty"`
+
 	// Schemas Newest first. The first one is in use.
 	Schemas []ProjectSchema `json:"schemas"`
 
@@ -404,6 +431,14 @@ type ProjectSummary struct {
 	Settings RehearsalSettings `json:"settings"`
 }
 
+// PullRequest Where the migration comes from. Missing if somebody started the rehearsal by hand.
+type PullRequest struct {
+	Number     int    `json:"number"`
+	Repository string `json:"repository"`
+	Title      string `json:"title"`
+	Url        string `json:"url"`
+}
+
 // Rehearsal defines model for Rehearsal.
 type Rehearsal struct {
 	CreatedAt  time.Time          `json:"createdAt"`
@@ -421,6 +456,9 @@ type Rehearsal struct {
 	// Project The name of the project
 	Project   *string             `json:"project,omitempty"`
 	ProjectId *openapi_types.UUID `json:"projectId,omitempty"`
+
+	// PullRequest Where the migration comes from. Missing if somebody started the rehearsal by hand.
+	PullRequest *PullRequest `json:"pullRequest,omitempty"`
 
 	// SaferId The latest rehearsal of a safer version. Missing if there is none.
 	SaferId *openapi_types.UUID `json:"saferId,omitempty"`
@@ -518,9 +556,12 @@ type RehearsalSummary struct {
 	// Project The name of the project
 	Project   *string             `json:"project,omitempty"`
 	ProjectId *openapi_types.UUID `json:"projectId,omitempty"`
-	StartedAt *time.Time          `json:"startedAt,omitempty"`
-	Status    RehearsalStatus     `json:"status"`
-	Verdict   *Verdict            `json:"verdict,omitempty"`
+
+	// PullRequest Where the migration comes from. Missing if somebody started the rehearsal by hand.
+	PullRequest *PullRequest    `json:"pullRequest,omitempty"`
+	StartedAt   *time.Time      `json:"startedAt,omitempty"`
+	Status      RehearsalStatus `json:"status"`
+	Verdict     *Verdict        `json:"verdict,omitempty"`
 }
 
 // Report defines model for Report.
@@ -537,6 +578,26 @@ type Report struct {
 	Statements []StatementReport `json:"statements"`
 	Tables     []TableReport     `json:"tables"`
 	Verdict    Verdict           `json:"verdict"`
+}
+
+// Repository defines model for Repository.
+type Repository struct {
+	// Id The number that GitHub uses
+	Id int64 `json:"id"`
+
+	// Name Example: asha/storefront
+	Name    string `json:"name"`
+	Private bool   `json:"private"`
+}
+
+// RepositoryChoice defines model for RepositoryChoice.
+type RepositoryChoice struct {
+	// Available False if the server has no key for GitHub
+	Available bool `json:"available"`
+
+	// InstallUrl The page at GitHub where you choose what the app may see
+	InstallUrl   *string      `json:"installUrl,omitempty"`
+	Repositories []Repository `json:"repositories"`
 }
 
 // RequestReport defines model for RequestReport.
@@ -717,6 +778,9 @@ type CreateProjectJSONRequestBody = NewProject
 // UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
 type UpdateProjectJSONRequestBody = ProjectChange
 
+// ConnectRepositoryJSONRequestBody defines body for ConnectRepository for application/json ContentType.
+type ConnectRepositoryJSONRequestBody = NewConnection
+
 // UploadSchemaJSONRequestBody defines body for UploadSchema for application/json ContentType.
 type UploadSchemaJSONRequestBody = SchemaUpload
 
@@ -889,6 +953,31 @@ type ClientInterface interface {
 	// Corresponds with PATCH /api/v1/projects/{id} (the `UpdateProject` operationId).
 	UpdateProject(ctx context.Context, id openapi_types.UUID, body UpdateProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// DisconnectRepository Stop looking at pull requests
+	//
+	// Safe to repeat.
+	//
+	// Corresponds with DELETE /api/v1/projects/{id}/repository (the `DisconnectRepository` operationId).
+	DisconnectRepository(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ConnectRepositoryWithBody Rehearse the migrations of pull requests in a repository
+	//
+	// Also changes the folder or the rule of the repository that is connected already.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /api/v1/projects/{id}/repository (the `ConnectRepository` operationId).
+	ConnectRepositoryWithBody(ctx context.Context, id openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ConnectRepository Rehearse the migrations of pull requests in a repository
+	//
+	// Also changes the folder or the rule of the repository that is connected already.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /api/v1/projects/{id}/repository (the `ConnectRepository` operationId).
+	ConnectRepository(ctx context.Context, id openapi_types.UUID, body ConnectRepositoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// UploadSchemaWithBody Upload a newer schema
 	//
 	// The same schema twice counts once. We keep the last 10 versions.
@@ -963,6 +1052,13 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /api/v1/rehearsals/{id}/safer (the `RehearseSafer` operationId).
 	RehearseSafer(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListRepositories List the repositories that can be connected
+	//
+	// Our GitHub App must be installed there, and you must be able to change the repository.
+	//
+	// Corresponds with GET /api/v1/repositories (the `ListRepositories` operationId).
+	ListRepositories(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetSystemStatus Report whether each part of the service is working
 	//
@@ -1192,6 +1288,61 @@ func (c *Client) UpdateProject(ctx context.Context, id openapi_types.UUID, body 
 	return c.Client.Do(req)
 }
 
+// DisconnectRepository Stop looking at pull requests
+//
+// Safe to repeat.
+//
+// Corresponds with DELETE /api/v1/projects/{id}/repository (the `DisconnectRepository` operationId).
+func (c *Client) DisconnectRepository(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDisconnectRepositoryRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ConnectRepositoryWithBody Rehearse the migrations of pull requests in a repository
+//
+// Also changes the folder or the rule of the repository that is connected already.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /api/v1/projects/{id}/repository (the `ConnectRepository` operationId).
+func (c *Client) ConnectRepositoryWithBody(ctx context.Context, id openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewConnectRepositoryRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ConnectRepository Rehearse the migrations of pull requests in a repository
+//
+// Also changes the folder or the rule of the repository that is connected already.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /api/v1/projects/{id}/repository (the `ConnectRepository` operationId).
+func (c *Client) ConnectRepository(ctx context.Context, id openapi_types.UUID, body ConnectRepositoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewConnectRepositoryRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // UploadSchemaWithBody Upload a newer schema
 //
 // The same schema twice counts once. We keep the last 10 versions.
@@ -1367,6 +1518,23 @@ func (c *Client) GetReport(ctx context.Context, id openapi_types.UUID, reqEditor
 // Corresponds with POST /api/v1/rehearsals/{id}/safer (the `RehearseSafer` operationId).
 func (c *Client) RehearseSafer(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRehearseSaferRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListRepositories List the repositories that can be connected
+//
+// Our GitHub App must be installed there, and you must be able to change the repository.
+//
+// Corresponds with GET /api/v1/repositories (the `ListRepositories` operationId).
+func (c *Client) ListRepositories(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListRepositoriesRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -1713,6 +1881,87 @@ func NewUpdateProjectRequestWithBody(server string, id openapi_types.UUID, conte
 	}
 
 	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDisconnectRepositoryRequest constructs an http.Request for the DisconnectRepository method
+func NewDisconnectRepositoryRequest(server string, id openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/projects/" + pathParam0 + "/repository"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewConnectRepositoryRequest calls the generic ConnectRepository builder with application/json body
+func NewConnectRepositoryRequest(server string, id openapi_types.UUID, body ConnectRepositoryJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewConnectRepositoryRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewConnectRepositoryRequestWithBody constructs an http.Request for the ConnectRepository method, with any body, and a specified content type
+func NewConnectRepositoryRequestWithBody(server string, id openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/projects/" + pathParam0 + "/repository"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -2123,6 +2372,33 @@ func NewRehearseSaferRequest(server string, id openapi_types.UUID) (*http.Reques
 	return req, nil
 }
 
+// NewListRepositoriesRequest constructs an http.Request for the ListRepositories method
+func NewListRepositoriesRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/repositories"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetSystemStatusRequest constructs an http.Request for the GetSystemStatus method
 func NewGetSystemStatusRequest(server string) (*http.Request, error) {
 	var err error
@@ -2300,6 +2576,33 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PATCH /api/v1/projects/{id} (the `UpdateProject` operationId).
 	UpdateProjectWithResponse(ctx context.Context, id openapi_types.UUID, body UpdateProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateProjectResponse, error)
 
+	// DisconnectRepositoryWithResponse Stop looking at pull requests
+	//
+	// Safe to repeat.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /api/v1/projects/{id}/repository (the `DisconnectRepository` operationId).
+	DisconnectRepositoryWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*DisconnectRepositoryResponse, error)
+
+	// ConnectRepositoryWithBodyWithResponse Rehearse the migrations of pull requests in a repository
+	//
+	// Also changes the folder or the rule of the repository that is connected already.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /api/v1/projects/{id}/repository (the `ConnectRepository` operationId).
+	ConnectRepositoryWithBodyWithResponse(ctx context.Context, id openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ConnectRepositoryResponse, error)
+
+	// ConnectRepositoryWithResponse Rehearse the migrations of pull requests in a repository
+	//
+	// Also changes the folder or the rule of the repository that is connected already.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /api/v1/projects/{id}/repository (the `ConnectRepository` operationId).
+	ConnectRepositoryWithResponse(ctx context.Context, id openapi_types.UUID, body ConnectRepositoryJSONRequestBody, reqEditors ...RequestEditorFn) (*ConnectRepositoryResponse, error)
+
 	// UploadSchemaWithBodyWithResponse Upload a newer schema
 	//
 	// The same schema twice counts once. We keep the last 10 versions.
@@ -2388,6 +2691,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /api/v1/rehearsals/{id}/safer (the `RehearseSafer` operationId).
 	RehearseSaferWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*RehearseSaferResponse, error)
+
+	// ListRepositoriesWithResponse List the repositories that can be connected
+	//
+	// Our GitHub App must be installed there, and you must be able to change the repository.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/repositories (the `ListRepositories` operationId).
+	ListRepositoriesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListRepositoriesResponse, error)
 
 	// GetSystemStatusWithResponse Report whether each part of the service is working
 	//
@@ -2878,6 +3190,102 @@ func (r UpdateProjectResponse) ContentType() string {
 	return ""
 }
 
+type DisconnectRepositoryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Project
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DisconnectRepositoryResponse) GetJSON200() *Project {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r DisconnectRepositoryResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DisconnectRepositoryResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DisconnectRepositoryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DisconnectRepositoryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DisconnectRepositoryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ConnectRepositoryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Project
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ConnectRepositoryResponse) GetJSON200() *Project {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ConnectRepositoryResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ConnectRepositoryResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ConnectRepositoryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ConnectRepositoryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ConnectRepositoryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type UploadSchemaResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -3303,6 +3711,54 @@ func (r RehearseSaferResponse) ContentType() string {
 	return ""
 }
 
+type ListRepositoriesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RepositoryChoice
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListRepositoriesResponse) GetJSON200() *RepositoryChoice {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListRepositoriesResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListRepositoriesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListRepositoriesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListRepositoriesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListRepositoriesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetSystemStatusResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -3535,6 +3991,51 @@ func (c *ClientWithResponses) UpdateProjectWithResponse(ctx context.Context, id 
 	return ParseUpdateProjectResponse(rsp)
 }
 
+// DisconnectRepositoryWithResponse Stop looking at pull requests
+//
+// Safe to repeat.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /api/v1/projects/{id}/repository (the `DisconnectRepository` operationId).
+func (c *ClientWithResponses) DisconnectRepositoryWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*DisconnectRepositoryResponse, error) {
+	rsp, err := c.DisconnectRepository(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDisconnectRepositoryResponse(rsp)
+}
+
+// ConnectRepositoryWithBodyWithResponse Rehearse the migrations of pull requests in a repository
+//
+// Also changes the folder or the rule of the repository that is connected already.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /api/v1/projects/{id}/repository (the `ConnectRepository` operationId).
+func (c *ClientWithResponses) ConnectRepositoryWithBodyWithResponse(ctx context.Context, id openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ConnectRepositoryResponse, error) {
+	rsp, err := c.ConnectRepositoryWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseConnectRepositoryResponse(rsp)
+}
+
+// ConnectRepositoryWithResponse Rehearse the migrations of pull requests in a repository
+//
+// Also changes the folder or the rule of the repository that is connected already.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /api/v1/projects/{id}/repository (the `ConnectRepository` operationId).
+func (c *ClientWithResponses) ConnectRepositoryWithResponse(ctx context.Context, id openapi_types.UUID, body ConnectRepositoryJSONRequestBody, reqEditors ...RequestEditorFn) (*ConnectRepositoryResponse, error) {
+	rsp, err := c.ConnectRepository(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseConnectRepositoryResponse(rsp)
+}
+
 // UploadSchemaWithBodyWithResponse Upload a newer schema
 //
 // The same schema twice counts once. We keep the last 10 versions.
@@ -3688,6 +4189,21 @@ func (c *ClientWithResponses) RehearseSaferWithResponse(ctx context.Context, id 
 		return nil, err
 	}
 	return ParseRehearseSaferResponse(rsp)
+}
+
+// ListRepositoriesWithResponse List the repositories that can be connected
+//
+// Our GitHub App must be installed there, and you must be able to change the repository.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/repositories (the `ListRepositories` operationId).
+func (c *ClientWithResponses) ListRepositoriesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListRepositoriesResponse, error) {
+	rsp, err := c.ListRepositories(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListRepositoriesResponse(rsp)
 }
 
 // GetSystemStatusWithResponse Report whether each part of the service is working
@@ -4051,6 +4567,72 @@ func ParseUpdateProjectResponse(rsp *http.Response) (*UpdateProjectResponse, err
 	return response, nil
 }
 
+// ParseDisconnectRepositoryResponse parses an HTTP response from a DisconnectRepositoryWithResponse call
+func ParseDisconnectRepositoryResponse(rsp *http.Response) (*DisconnectRepositoryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DisconnectRepositoryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Project
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseConnectRepositoryResponse parses an HTTP response from a ConnectRepositoryWithResponse call
+func ParseConnectRepositoryResponse(rsp *http.Response) (*ConnectRepositoryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ConnectRepositoryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Project
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseUploadSchemaResponse parses an HTTP response from a UploadSchemaWithResponse call
 func ParseUploadSchemaResponse(rsp *http.Response) (*UploadSchemaResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -4324,6 +4906,39 @@ func ParseRehearseSaferResponse(rsp *http.Response) (*RehearseSaferResponse, err
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest Rehearsal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListRepositoriesResponse parses an HTTP response from a ListRepositoriesWithResponse call
+func ParseListRepositoriesResponse(rsp *http.Response) (*ListRepositoriesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListRepositoriesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RepositoryChoice
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

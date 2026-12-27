@@ -13,6 +13,10 @@ export type Project = components["schemas"]["Project"];
 export type ProjectChange = components["schemas"]["ProjectChange"];
 export type ProjectSchema = components["schemas"]["ProjectSchema"];
 export type ProjectSummary = components["schemas"]["ProjectSummary"];
+export type Connection = components["schemas"]["Connection"];
+export type NewConnection = components["schemas"]["NewConnection"];
+export type PullRequest = components["schemas"]["PullRequest"];
+export type RepositoryChoice = components["schemas"]["RepositoryChoice"];
 export type Rehearsal = components["schemas"]["Rehearsal"];
 export type RehearsalEvent = components["schemas"]["RehearsalEvent"];
 export type RehearsalPage = components["schemas"]["RehearsalPage"];
@@ -123,6 +127,16 @@ export function createApiClient(options: ClientOptions = {}) {
       ),
     deleteProject: async (id: string) =>
       check(await http.DELETE("/api/v1/projects/{id}", { params: { path: { id } } })),
+    repositories: async (signal?: AbortSignal) =>
+      unwrap<RepositoryChoice>(await http.GET("/api/v1/repositories", { signal })),
+    connectRepository: async (id: string, body: NewConnection) =>
+      unwrap<Project>(
+        await http.PUT("/api/v1/projects/{id}/repository", { params: { path: { id } }, body }),
+      ),
+    disconnectRepository: async (id: string) =>
+      unwrap<Project>(
+        await http.DELETE("/api/v1/projects/{id}/repository", { params: { path: { id } } }),
+      ),
     listRehearsals: async (query: RehearsalQuery, signal?: AbortSignal) =>
       unwrap<RehearsalPage>(await http.GET("/api/v1/rehearsals", { params: { query }, signal })),
     rehearsalStats: async (signal?: AbortSignal) =>

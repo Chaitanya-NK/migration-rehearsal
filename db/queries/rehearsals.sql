@@ -15,15 +15,19 @@ INSERT INTO rehearsal_jobs (rehearsal_id) SELECT id FROM created;
 SELECT sqlc.embed(r), coalesce(
     (SELECT s.id FROM rehearsals s WHERE s.safer_of = r.id ORDER BY s.id DESC LIMIT 1),
     '00000000-0000-0000-0000-000000000000'
-)::uuid AS safer_id, coalesce(p.name, '')::text AS project
+)::uuid AS safer_id, coalesce(p.name, '')::text AS project,
+    coalesce(pr.repository, '')::text AS repository, coalesce(pr.number, 0)::int AS pull_number, coalesce(pr.title, '')::text AS pull_title
 FROM rehearsals r LEFT JOIN projects p ON p.id = r.project_id
+LEFT JOIN LATERAL (SELECT * FROM pull_request_checks c WHERE c.rehearsal_id = coalesce(r.safer_of, r.id) ORDER BY c.id DESC LIMIT 1) pr ON true
 WHERE r.id = sqlc.arg(id) AND r.org_id = sqlc.arg(org_id);
 
 -- Safer versions are not in lists and numbers, because people find them at the original.
 -- name: ListRehearsals :many
 SELECT r.id, r.name, r.status, r.verdict, r.longest_wait_ms, r.created_at, r.started_at, r.finished_at,
-       r.project_id, coalesce(p.name, '')::text AS project
+       r.project_id, coalesce(p.name, '')::text AS project,
+       coalesce(pr.repository, '')::text AS repository, coalesce(pr.number, 0)::int AS pull_number, coalesce(pr.title, '')::text AS pull_title
 FROM rehearsals r LEFT JOIN projects p ON p.id = r.project_id
+LEFT JOIN LATERAL (SELECT * FROM pull_request_checks c WHERE c.rehearsal_id = r.id ORDER BY c.id DESC LIMIT 1) pr ON true
 WHERE r.org_id = sqlc.arg(org_id) AND r.id < sqlc.arg(before) AND r.safer_of IS NULL
   AND (sqlc.arg(verdict)::text = '' OR r.verdict = sqlc.arg(verdict)::text)
   AND (sqlc.narg(project_id)::uuid IS NULL OR r.project_id = sqlc.narg(project_id)::uuid)

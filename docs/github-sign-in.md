@@ -2,7 +2,7 @@
 
 On your own machine you do not need this, because there is a local account. A public server needs it.
 
-People sign in through a GitHub App. The same app will later post checks on pull requests.
+People sign in through a GitHub App. The same app can [check pull requests](github-pull-requests.md).
 
 ## 1. Register the app
 
@@ -25,7 +25,7 @@ A public server needs its own app, with its own address in both URLs.
 
 ## 2. Copy the client ID and a client secret
 
-On the page of the new app, copy the **Client ID**. Then choose **Generate a new client secret**, and copy that too. GitHub shows it only once.
+On the page of the new app, copy the **Client ID**. Then choose **Credentials** on the left, or stay on **General** in the older layout, and create a new client secret. Copy it at once, because GitHub shows it only once.
 
 Put both into `.env`, together with the logins that may sign in:
 
