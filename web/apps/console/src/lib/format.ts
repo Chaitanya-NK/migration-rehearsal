@@ -29,3 +29,5 @@ export const exactTime = (iso: string) => exact.format(new Date(iso));
 const number = new Intl.NumberFormat("en");
 
 export const count = (n: number) => number.format(n);
+
+export const isPast = (iso: string) => Date.parse(iso) < Date.now();

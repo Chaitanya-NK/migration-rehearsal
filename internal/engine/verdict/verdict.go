@@ -64,7 +64,7 @@ func Judge(result runner.Result, trafficStarted time.Time, samples []traffic.Sam
 	var report Report
 	if result.Problem != "" {
 		// It stops at the first problem, so that is the last step.
-		report.add(Dangerous, len(result.Steps)-1, "The migration fails: %s", result.Problem)
+		report.add(Dangerous, len(result.Steps)-1, "The migration fails: %s%s", result.Problem, wrongSchema(result.Problem))
 	}
 	report.judgeLocks(result.Steps, limits)
 	report.judgeChanges(result.Steps, limits)
@@ -75,6 +75,22 @@ func Judge(result runner.Result, trafficStarted time.Time, samples []traffic.Sam
 		report.Level = report.Findings[0].Level
 	}
 	return report
+}
+
+// wrongSchema explains the usual reason for some errors. They end with the code of
+// PostgreSQL in brackets.
+func wrongSchema(problem string) string {
+	for _, code := range []string{"42P07", "42701", "42710", "42P06", "42723"} {
+		if strings.HasSuffix(problem, "("+code+")") {
+			return ". The schema seems to contain this migration already. Use one from before it."
+		}
+	}
+	for _, code := range []string{"42P01", "42703", "42704", "3F000"} {
+		if strings.HasSuffix(problem, "("+code+")") {
+			return ". If it should exist, the schema may be too old. Use a newer one."
+		}
+	}
+	return ""
 }
 
 func (r *Report) add(level Level, step int, format string, args ...any) {

@@ -52,20 +52,26 @@ func newAPIWith(t *testing.T, host app.CodeHost) (*apiclient.ClientWithResponses
 	pool, _ := newDatabase(t)
 	newID := func() string { return uuid.Must(uuid.NewV7()).String() }
 	projects := postgres.NewProjects(pool)
-	projectService := app.Projects{Store: projects, Now: time.Now, NewID: newID, CountTables: seed.CountTables}
+	audit := app.Audit{Store: postgres.NewAudit(pool), Now: time.Now, NewID: newID, Log: slog.New(slog.DiscardHandler)}
+	projectService := app.Projects{Store: projects, Now: time.Now, NewID: newID, CountTables: seed.CountTables, Audit: audit}
 	srv := httptest.NewUnstartedServer(httpapi.New(httpapi.Deps{
 		Log: slog.New(slog.DiscardHandler), Database: pool,
-		Auth: httpapi.Auth{Local: true, Accounts: app.Accounts{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID}},
+		Auth: httpapi.Auth{
+			Local: true, Tokens: app.Tokens{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID, Audit: audit},
+			Accounts: app.Accounts{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID, Audit: audit},
+		},
 		Rehearsals: app.Rehearsals{
 			Store: postgres.NewRehearsals(pool), Projects: projects, Now: time.Now,
 			NewID:    newID,
+			Audit:    audit,
 			CheckSQL: func(sql string) error { _, err := runner.Split(sql); return err },
 			FindHints: func(sql string, one bool) []rehearsal.Hint {
 				return []rehearsal.Hint{{Note: rehearsal.Note{Line: 1, Text: fmt.Sprint(sql, one)}}}
 			},
 		},
 		Projects:     projectService,
-		Teams:        app.Teams{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID, Site: "https://r.example/"},
+		Teams:        app.Teams{Store: postgres.NewAccounts(pool), Now: time.Now, NewID: newID, Site: "https://r.example/", Audit: audit},
+		Audit:        audit,
 		Repositories: app.Repositories{Host: host, Store: postgres.NewPullRequests(pool), Projects: projectService},
 	}))
 	srv.Config.ReadTimeout = 3 * time.Second // a live stream must survive this

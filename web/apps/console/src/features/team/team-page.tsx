@@ -1,16 +1,9 @@
-import { type ReactNode, useState } from "react";
 import type { Invitation, Role, TeamMember } from "@rehearsal/api-client";
 import {
   Alert,
   Avatar,
   Badge,
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   Select,
   Spinner,
   Table,
@@ -22,6 +15,7 @@ import {
 } from "@rehearsal/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { Ask } from "@/lib/ask";
 import { Card } from "@/lib/card";
 import { ago, count, exactTime } from "@/lib/format";
 import { Page } from "@/lib/page";
@@ -185,62 +179,6 @@ function Leave({ id }: { id: string }) {
     >
       You lose access at once. Only an owner can invite you again.
     </Ask>
-  );
-}
-
-type AskProps = {
-  action: string;
-  label: string;
-  title: string;
-  run: () => Promise<void>;
-  done: () => unknown;
-  children: ReactNode;
-};
-
-function Ask({ action, label, title, run, done, children }: AskProps) {
-  const [asking, setAsking] = useState(false);
-  const act = useMutation({
-    mutationFn: run,
-    onSuccess: async () => {
-      setAsking(false);
-      await done();
-    },
-  });
-  return (
-    <>
-      <Button
-        variant="outline"
-        size="sm"
-        aria-label={label}
-        onClick={() => {
-          act.reset();
-          setAsking(true);
-        }}
-      >
-        {action}
-      </Button>
-      <Dialog open={asking} onOpenChange={setAsking}>
-        <DialogContent size="md" className="text-left">
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{children}</DialogDescription>
-          </DialogHeader>
-          {act.error ? (
-            <Alert tone="danger" title="That did not work">
-              {act.error.message}
-            </Alert>
-          ) : null}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAsking(false)}>
-              Cancel
-            </Button>
-            <Button variant="destructive" disabled={act.isPending} onClick={() => act.mutate()}>
-              {action}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
   );
 }
 

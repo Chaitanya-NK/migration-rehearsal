@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/account"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/audit"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/project"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/pullrequest"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
@@ -153,7 +154,11 @@ func (s Repositories) Connect(ctx context.Context, who account.Identity, project
 		if err := found(s.Store.Connect(ctx, who.Organization.ID, projectID, c)); err != nil {
 			return project.Project{}, err
 		}
-		return s.Projects.Get(ctx, who, projectID)
+		p, err := s.Projects.Get(ctx, who, projectID)
+		if err == nil {
+			s.Projects.Audit.Record(ctx, who, audit.ConnectedRepo, p.Name+": "+repo.Name)
+		}
+		return p, err
 	}
 	return project.Project{}, apperr.New(apperr.KindNotFound, "repository_not_found", "The app cannot see this repository, or you cannot change it.")
 }
@@ -163,10 +168,16 @@ func (s Repositories) Disconnect(ctx context.Context, who account.Identity, proj
 	if !who.CanRun() {
 		return project.Project{}, errCannotChange()
 	}
+	p, err := s.Projects.Get(ctx, who, projectID)
+	if err != nil || p.Repository == nil {
+		return p, err
+	}
 	if err := s.Store.Disconnect(ctx, who.Organization.ID, projectID); err != nil {
 		return project.Project{}, err
 	}
-	return s.Projects.Get(ctx, who, projectID)
+	s.Projects.Audit.Record(ctx, who, audit.DisconnectedRepo, p.Name+": "+p.Repository.Name)
+	p.Repository = nil
+	return p, nil
 }
 
 func errGitHub(err error) error {

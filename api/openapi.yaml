@@ -25,7 +25,7 @@ paths:
       summary: Say how people can sign in
       description: |
         With GitHub, send the browser to /api/v1/auth/github?next=/path. It comes back signed in, with a cookie.
-        Every operation needs that cookie, except this one, getSystemStatus, signInLocally, signOut and lookAtInvitation.
+        Every operation needs that cookie or an API token, except this one, getSystemStatus, signInLocally, signOut and lookAtInvitation.
       tags: [accounts]
       responses:
         "200":
@@ -204,6 +204,88 @@ paths:
       responses:
         "204":
           description: Done
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/tokens:
+    get:
+      operationId: listTokens
+      summary: List API tokens
+      description: Owners see those of the whole team, and others see their own.
+      tags: [tokens]
+      responses:
+        "200":
+          description: The tokens, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ApiToken" }
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createToken
+      summary: Create an API token
+      description: |
+        Send it as "Authorization: Bearer <token>". It can read, start and cancel rehearsals and upload schemas, but never
+        manage people, projects or tokens. It stops working when its owner leaves the team.
+      tags: [tokens]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewToken" }
+      responses:
+        "201":
+          description: The token. Its secret is only in this answer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreatedToken" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/tokens/{id}:
+    delete:
+      operationId: revokeToken
+      summary: End a token at once
+      tags: [tokens]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Done
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/audit:
+    get:
+      operationId: listAuditEvents
+      summary: Say who changed what, newest first
+      description: Only for owners. We keep it for 12 months.
+      tags: [audit]
+      parameters:
+        - name: before
+          in: query
+          description: Return only older events. Use "next" from the previous page.
+          schema: { type: string, format: uuid }
+        - name: limit
+          in: query
+          description: How many to return, at most 100
+          schema: { type: integer, default: 20 }
+        - name: search
+          in: query
+          description: A part of the person, the token, the action or the target
+          schema: { type: string }
+      responses:
+        "200":
+          description: One page of the log
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditPage" }
         default:
           $ref: "#/components/responses/Problem"
   /api/v1/projects:
@@ -612,6 +694,52 @@ components:
           type: array
           description: The links that nobody has used yet. Empty unless you are an owner.
           items: { $ref: "#/components/schemas/Invitation" }
+    ApiToken:
+      type: object
+      required: [id, name, hint, canRun, user, createdAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        hint: { type: string, description: The last characters of the secret }
+        canRun: { type: boolean, description: "Whether it can start rehearsals, and not only read" }
+        user: { type: string, description: The name of the person it works for }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        usedAt: { type: string, format: date-time, description: Within a few minutes. Missing if nobody has used it. }
+    NewToken:
+      type: object
+      required: [name, canRun, days]
+      properties:
+        name: { type: string, description: Up to 60 characters }
+        canRun: { type: boolean }
+        days: { type: integer, description: How long it works. 1 to 365. }
+    CreatedToken:
+      type: object
+      required: [secret, token]
+      properties:
+        secret: { type: string }
+        token: { $ref: "#/components/schemas/ApiToken" }
+    AuditEvent:
+      type: object
+      required: [id, at, person, action, target]
+      properties:
+        id: { type: string, format: uuid }
+        at: { type: string, format: date-time }
+        person: { type: string }
+        token: { type: string, description: The name of the API token they used. Missing for the console. }
+        action: { type: string, example: Uploaded a schema }
+        target: { type: string }
+    AuditPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEvent" }
+        next:
+          type: string
+          format: uuid
+          description: Pass this as "before" to get the next page. Missing on the last page.
     TeamMember:
       type: object
       required: [user, role, rehearsals, joinedAt]

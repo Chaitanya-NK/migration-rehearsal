@@ -5,6 +5,8 @@ import {
   DatabaseIcon,
   DialogDescription,
   DialogTitle,
+  HistoryIcon,
+  KeyIcon,
   MenuIcon,
   PlayCircleIcon,
   Sheet,
@@ -16,12 +18,14 @@ import {
 } from "@rehearsal/ui";
 import { Outlet, ScrollRestoration, useLocation, useNavigate } from "react-router";
 import { Brand } from "@/lib/brand";
+import { useMe } from "@/lib/use-me";
 import { AccountCard } from "@/features/account";
 import { PageTransition } from "./page-transition";
 
 function Navigation({ onNavigate, className }: { onNavigate?: () => void; className?: string }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const owner = useMe().data?.role === "owner";
 
   // Kinetic UI's items are plain links. This keeps them real links, for new tabs
   // and screen readers, while ordinary clicks change the page without a reload.
@@ -63,6 +67,20 @@ function Navigation({ onNavigate, className }: { onNavigate?: () => void; classN
           icon={<UsersIcon />}
           active={pathname.startsWith("/team")}
         />
+        <SidebarItem
+          label="API tokens"
+          href="/tokens"
+          icon={<KeyIcon />}
+          active={pathname.startsWith("/tokens")}
+        />
+        {owner ? (
+          <SidebarItem
+            label="Audit log"
+            href="/audit"
+            icon={<HistoryIcon />}
+            active={pathname.startsWith("/audit")}
+          />
+        ) : null}
       </SidebarSection>
       <SidebarSection title="Service">
         <SidebarItem

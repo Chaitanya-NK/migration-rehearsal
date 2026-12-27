@@ -57,6 +57,7 @@ type Identity struct {
 	User         User
 	Organization Organization
 	Role         Role
+	Token        string // the name of the API token; empty for a person at the console
 }
 
 // CanRun reports whether they may start and cancel rehearsals.
@@ -97,4 +98,27 @@ type Invitation struct {
 // Fits reports whether somebody may use it. GitHub ignores the case of a login too.
 func (i Invitation) Fits(who Profile) bool {
 	return i.Login == "" || strings.EqualFold(i.Login, who.Login)
+}
+
+// TokenPrefix marks the secrets of tokens, so that scanners can find leaked ones.
+const TokenPrefix = "rhl_"
+
+// Token lets a program work for somebody.
+type Token struct {
+	ID        string
+	Name      string
+	Hint      string // the last characters of the secret
+	CanRun    bool   // otherwise it can only read
+	User      string // the name of the person it works for
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	UsedAt    *time.Time // nil if nobody has used it; within a few minutes
+}
+
+// ForToken returns what a token of this person may do. It never manages people.
+func (r Role) ForToken(canRun bool) Role {
+	if canRun && r != Viewer {
+		return Member
+	}
+	return Viewer
 }
