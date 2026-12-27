@@ -5,6 +5,13 @@ export type SystemStatus = components["schemas"]["SystemStatus"];
 export type SystemComponent = components["schemas"]["SystemComponent"];
 export type ComponentState = components["schemas"]["ComponentState"];
 export type Growth = components["schemas"]["Growth"];
+export type Invitation = components["schemas"]["Invitation"];
+export type InvitationLink = components["schemas"]["InvitationLink"];
+export type InvitationView = components["schemas"]["InvitationView"];
+export type NewInvitation = components["schemas"]["NewInvitation"];
+export type Role = components["schemas"]["Role"];
+export type Team = components["schemas"]["Team"];
+export type TeamMember = components["schemas"]["TeamMember"];
 export type Hint = components["schemas"]["Hint"];
 export type Me = components["schemas"]["Me"];
 export type NewProject = components["schemas"]["NewProject"];
@@ -100,6 +107,28 @@ export function createApiClient(options: ClientOptions = {}) {
       unwrap<SignInOptions>(await http.GET("/api/v1/auth", { signal })),
     signInLocally: async () => check(await http.POST("/api/v1/auth/local")),
     signOut: async () => check(await http.POST("/api/v1/auth/sign-out")),
+    switchTeam: async (id: string) =>
+      check(await http.PUT("/api/v1/me/organization", { body: { id } })),
+    team: async (signal?: AbortSignal) => unwrap<Team>(await http.GET("/api/v1/team", { signal })),
+    changeRole: async (id: string, role: Role) =>
+      check(
+        await http.PATCH("/api/v1/team/members/{id}", {
+          params: { path: { id } },
+          body: { role },
+        }),
+      ),
+    removeMember: async (id: string) =>
+      check(await http.DELETE("/api/v1/team/members/{id}", { params: { path: { id } } })),
+    invite: async (body: NewInvitation) =>
+      unwrap<InvitationLink>(await http.POST("/api/v1/team/invitations", { body })),
+    revokeInvitation: async (id: string) =>
+      check(await http.DELETE("/api/v1/team/invitations/{id}", { params: { path: { id } } })),
+    invitation: async (token: string, signal?: AbortSignal) =>
+      unwrap<InvitationView>(
+        await http.POST("/api/v1/invitations/look", { body: { token }, signal }),
+      ),
+    acceptInvitation: async (token: string) =>
+      check(await http.POST("/api/v1/invitations/accept", { body: { token } })),
     systemStatus: async (signal?: AbortSignal) =>
       unwrap<SystemStatus>(await http.GET("/api/v1/system", { signal })),
     hints: async (migrationSql: string, oneTransaction: boolean, signal?: AbortSignal) =>

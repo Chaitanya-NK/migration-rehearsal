@@ -27,6 +27,7 @@ import { ago, count, duration, exactTime } from "@/lib/format";
 import { Page } from "@/lib/page";
 import { SqlDropzone } from "@/lib/sql-dropzone";
 import { StatusBadge } from "@/lib/status-badge";
+import { ForMembers, ForOwners, useMe } from "@/lib/use-me";
 import { DeleteProject } from "./delete-project";
 import { PullRequests } from "./pull-requests";
 
@@ -65,10 +66,12 @@ function Loaded({ project }: { project: Project }) {
       description={`PostgreSQL ${settings.postgresVersion}, ${count(schemas[0]?.tables ?? 0)} tables`}
       parents={parents}
       actions={
-        <Link to={`/rehearsals/new?project=${id}`} className={buttonVariants()}>
-          <PlusIcon size={16} />
-          New rehearsal
-        </Link>
+        <ForMembers>
+          <Link to={`/rehearsals/new?project=${id}`} className={buttonVariants()}>
+            <PlusIcon size={16} />
+            New rehearsal
+          </Link>
+        </ForMembers>
       }
     >
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
@@ -76,7 +79,9 @@ function Loaded({ project }: { project: Project }) {
           <Latest id={id} />
           <PullRequests project={project} />
           <Schemas project={project} />
-          <DeleteProject project={project} />
+          <ForOwners>
+            <DeleteProject project={project} />
+          </ForOwners>
         </div>
         <SettingsForm project={project} />
       </div>
@@ -145,17 +150,19 @@ function Schemas({ project: { id, schemas } }: { project: Project }) {
       title="Schemas"
       description="New rehearsals use the newest one. We keep the last 10."
       aside={
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={upload.isPending}
-          onClick={() => {
-            upload.reset();
-            setAdding(!adding);
-          }}
-        >
-          {adding ? "Cancel" : "Upload a new one"}
-        </Button>
+        <ForMembers>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={upload.isPending}
+            onClick={() => {
+              upload.reset();
+              setAdding(!adding);
+            }}
+          >
+            {adding ? "Cancel" : "Upload a new one"}
+          </Button>
+        </ForMembers>
       }
     >
       {adding ? (
@@ -233,15 +240,24 @@ function SettingsForm({ project }: { project: Project }) {
   const changed =
     name !== project.name ||
     (Object.keys(saved) as (keyof typeof saved)[]).some((key) => saved[key] !== conditions[key]);
+  const viewer = useMe().data?.role === "viewer";
   return (
     <form
+      inert={viewer}
       className="flex flex-col gap-4 xl:sticky xl:top-8"
       onSubmit={(event) => {
         event.preventDefault();
         save.mutate();
       }}
     >
-      <Card title="Settings" description="Every new rehearsal of this project starts with these.">
+      <Card
+        title="Settings"
+        description={
+          viewer
+            ? "Only members and owners can change these."
+            : "Every new rehearsal of this project starts with these."
+        }
+      >
         <Field label="Project name" htmlFor="project-name">
           <Input
             id="project-name"
@@ -255,9 +271,11 @@ function SettingsForm({ project }: { project: Project }) {
           <h3 className="font-medium">Verdict limits</h3>
           <LimitFields value={conditions} onChange={setConditions} />
         </div>
-        <Button type="submit" className="w-full" disabled={!changed || save.isPending}>
-          {save.isPending ? "Saving…" : changed ? "Save changes" : "Saved"}
-        </Button>
+        <ForMembers>
+          <Button type="submit" className="w-full" disabled={!changed || save.isPending}>
+            {save.isPending ? "Saving…" : changed ? "Save changes" : "Saved"}
+          </Button>
+        </ForMembers>
       </Card>
       {save.error ? (
         <Alert tone="danger" title="The changes were not saved">

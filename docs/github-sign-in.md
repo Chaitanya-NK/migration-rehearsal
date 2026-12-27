@@ -48,6 +48,17 @@ The sign-in page now has the button **Continue with GitHub**.
 
 ## Who gets in
 
-Only the logins in `SIGN_IN_ALLOWED`. The value `*` lets in everybody with a GitHub account. Use it only when strangers may run SQL on your server.
+Two groups of people can sign in:
 
-A session lasts 30 days. We store only a hash of it, and we forget the access token of GitHub as soon as we know who somebody is.
+- **The logins in `SIGN_IN_ALLOWED`.** They get a team of their own. The value `*` lets in everybody with a GitHub account. Use it only when strangers may run SQL on your server.
+- **People with an invitation.** An owner creates a link on the **Team** page. It works for one person, for 7 days. You can also limit it to one GitHub username.
+
+An owner can invite anybody, so choose your owners with the same care as the list. When you remove somebody from their last team, they can no longer sign in, unless they are on the list.
+
+| Role | Can |
+| --- | --- |
+| Owner | Do everything, manage the people, and delete projects |
+| Member | Start and cancel rehearsals, and change projects |
+| Viewer | Read everything in the team |
+
+A session lasts 30 days. We store only a hash of it, and of the secret in an invitation. We forget the access token of GitHub as soon as we know who somebody is.

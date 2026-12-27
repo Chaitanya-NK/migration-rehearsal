@@ -1,6 +1,11 @@
 // Package account knows who uses the product, and what they may do.
 package account
 
+import (
+	"strings"
+	"time"
+)
+
 // Role says what somebody may do in an organization.
 type Role string
 
@@ -10,6 +15,9 @@ const (
 	Member Role = "member" // can start rehearsals
 	Viewer Role = "viewer" // can only look
 )
+
+// Valid reports whether there is such a role.
+func (r Role) Valid() bool { return r == Owner || r == Member || r == Viewer }
 
 // Profile is what another service, such as GitHub, tells us about somebody.
 type Profile struct {
@@ -53,3 +61,40 @@ type Identity struct {
 
 // CanRun reports whether they may start and cancel rehearsals.
 func (i Identity) CanRun() bool { return i.Role == Owner || i.Role == Member }
+
+// Owns reports whether they may manage the people of the organization.
+func (i Identity) Owns() bool { return i.Role == Owner }
+
+// TeamMember is somebody in an organization.
+type TeamMember struct {
+	User       User
+	Role       Role
+	Rehearsals int // that they started here
+	JoinedAt   time.Time
+	ActiveAt   *time.Time // nil if they have not worked here yet
+}
+
+// Team is an organization of somebody, with their role in it.
+type Team struct {
+	Organization
+	Role Role
+}
+
+// InvitationLength is how long a link works.
+const InvitationLength = 7 * 24 * time.Hour
+
+// Invitation is a link that lets one person join.
+type Invitation struct {
+	ID           string
+	Organization Organization
+	Role         Role
+	Login        string // the only GitHub login that may use it; empty for anybody
+	InvitedBy    string // the name of a user; empty if the account is gone
+	CreatedAt    time.Time
+	ExpiresAt    time.Time
+}
+
+// Fits reports whether somebody may use it. GitHub ignores the case of a login too.
+func (i Invitation) Fits(who Profile) bool {
+	return i.Login == "" || strings.EqualFold(i.Login, who.Login)
+}

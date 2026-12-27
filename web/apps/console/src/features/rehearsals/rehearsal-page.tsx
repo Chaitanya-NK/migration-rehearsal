@@ -22,6 +22,7 @@ import { stageBadge } from "./live";
 import { NoReport, ReportView } from "./report-view";
 import { RunView } from "./run-view";
 import { isActive, StatusBadge } from "@/lib/status-badge";
+import { ForMembers } from "@/lib/use-me";
 import { useLiveEvents } from "./use-live-events";
 import { useReport } from "./use-report";
 
@@ -89,19 +90,23 @@ function Loaded({ rehearsal }: { rehearsal: Rehearsal }) {
       }
       action={
         active ? (
-          <CancelButton id={id} />
+          <ForMembers>
+            <CancelButton id={id} />
+          </ForMembers>
         ) : saferOf ? (
           <Link to={`/rehearsals/${saferOf}?view=compare`} className={buttonVariants()}>
             Compare with the original
           </Link>
         ) : (
-          <Link
-            to={`/rehearsals/new?from=${id}`}
-            className={buttonVariants({ variant: "outline" })}
-          >
-            <RepeatIcon size={16} />
-            Run again
-          </Link>
+          <ForMembers>
+            <Link
+              to={`/rehearsals/new?from=${id}`}
+              className={buttonVariants({ variant: "outline" })}
+            >
+              <RepeatIcon size={16} />
+              Run again
+            </Link>
+          </ForMembers>
         )
       }
     >

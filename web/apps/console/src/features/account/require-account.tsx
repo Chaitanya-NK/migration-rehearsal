@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { ApiError } from "@rehearsal/api-client";
 import { Button, EmptyState, Spinner } from "@rehearsal/ui";
 import { Navigate, useLocation } from "react-router";
-import { useMe } from "./use-me";
+import { useMe } from "@/lib/use-me";
 
 /** Shows its children to people who are signed in, and sends others to the sign-in page. */
 export function RequireAccount({ children }: { children: ReactNode }) {

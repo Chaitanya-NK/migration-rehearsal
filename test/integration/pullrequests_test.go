@@ -467,7 +467,7 @@ func TestWhoCanConnect(t *testing.T) {
 		{account.Profile{GitHubID: 3, Login: "reader"}, 0},
 		{account.Profile{GitHubID: 4, Login: "stranger"}, 0},
 	} {
-		token, err := newAccounts(pool).SignIn(t.Context(), c.who)
+		token, _, err := newAccounts(pool).SignIn(t.Context(), c.who, "")
 		if err != nil {
 			t.Fatal(err)
 		}

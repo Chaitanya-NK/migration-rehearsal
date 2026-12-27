@@ -25,6 +25,7 @@ import { api } from "@/lib/api";
 import { ago, count, duration, exactTime } from "@/lib/format";
 import { Page } from "@/lib/page";
 import { isActive, StatusBadge } from "@/lib/status-badge";
+import { ForMembers } from "@/lib/use-me";
 
 const filters = [
   { value: "all", label: "All" },
@@ -34,10 +35,12 @@ const filters = [
 ];
 
 const newButton = (
-  <Link to="/rehearsals/new" className={buttonVariants()}>
-    <PlusIcon size={16} />
-    New rehearsal
-  </Link>
+  <ForMembers>
+    <Link to="/rehearsals/new" className={buttonVariants()}>
+      <PlusIcon size={16} />
+      New rehearsal
+    </Link>
+  </ForMembers>
 );
 
 export function RehearsalsPage() {

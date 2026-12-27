@@ -10,11 +10,28 @@ import (
 	"github.com/google/uuid"
 )
 
+// Links that nobody has used yet. Using one deletes it.
+type Invitation struct {
+	ID        uuid.UUID
+	OrgID     uuid.UUID
+	TokenHash []byte
+	Role      string
+	// The only GitHub login that may use it. Empty for anybody with the link.
+	Login     string
+	CreatedBy *uuid.UUID
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
 type Membership struct {
 	OrgID     uuid.UUID
 	UserID    uuid.UUID
 	Role      string
 	CreatedAt time.Time
+	// Whether an invitation brought them. They may then sign in without being on the list of the server.
+	Invited bool
+	// When they last worked here, give or take a few minutes.
+	ActiveAt *time.Time
 }
 
 type Organization struct {
@@ -156,6 +173,8 @@ type Session struct {
 	UserID    uuid.UUID
 	CreatedAt time.Time
 	ExpiresAt time.Time
+	// The team they have chosen. It has no foreign key, because it only counts together with a membership.
+	OrgID *uuid.UUID
 }
 
 type User struct {

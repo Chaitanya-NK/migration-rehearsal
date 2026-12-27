@@ -4,25 +4,43 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createQueryClient } from "@/lib/query-client";
 import { api } from "@/lib/api";
-import { AccountCard, RequireAccount, SignInPage } from ".";
+import { AccountCard, InvitationPage, RequireAccount, SignInPage } from ".";
 
 const me = {
   user: { id: "1", name: "Asha Rao", login: "asha" },
   organization: { id: "2", name: "Northwind" },
   role: "owner",
+  teams: [
+    { id: "2", name: "Northwind" },
+    { id: "3", name: "Asha at home" },
+  ],
+};
+const invitation = {
+  team: "Northwind",
+  role: "viewer",
+  invitedBy: "Daniel Kim",
+  expiresAt: "2027-01-03T10:00:00Z",
 };
 
 let signedIn: boolean;
+let sent: { path: string; body: string }[];
 let ways: { github: boolean; local: boolean };
 beforeEach(() => {
   signedIn = false;
+  sent = [];
   ways = { github: true, local: true };
-  vi.stubGlobal("fetch", (request: Request) => {
+  vi.stubGlobal("fetch", async (request: Request) => {
     const { pathname } = new URL(request.url);
+    const body = await request.text();
+    if (body) sent.push({ path: pathname, body });
+    if (pathname === "/api/v1/invitations/look")
+      return body.includes("GOOD")
+        ? Response.json(invitation)
+        : Response.json({ code: "invitation_over", detail: "Ask for a new one." }, { status: 404 });
     if (pathname === "/api/v1/auth") return Promise.resolve(Response.json(ways));
     if (pathname === "/api/v1/auth/local") signedIn = true;
     if (pathname === "/api/v1/auth/sign-out") signedIn = false;
-    if (pathname.startsWith("/api/v1/auth/"))
+    if (pathname.startsWith("/api/v1/auth/") || body)
       return Promise.resolve(new Response(null, { status: 204 }));
     if (!signedIn)
       return Promise.resolve(
@@ -42,6 +60,7 @@ function open(address: string) {
   const router = createMemoryRouter(
     [
       { path: "/sign-in", element: <SignInPage /> },
+      { path: "/invite/:token", element: <InvitationPage /> },
       {
         path: "*",
         element: (
@@ -104,4 +123,36 @@ test("never leads to another website", async () => {
   const router = open(`/sign-in?next=${encodeURIComponent("//evil.example")}`);
   expect(await screen.findByText("Asha Rao")).toBeTruthy();
   expect(where(router)).toBe("/");
+});
+
+test("lets somebody join with a link", async () => {
+  const router = open("/invite/GOOD");
+  expect(await screen.findByRole("heading", { name: "Join Northwind" })).toBeTruthy();
+  expect(screen.getByText(/Daniel Kim invited you.*viewer/)).toBeTruthy();
+  const github = await screen.findByRole("link", { name: "Continue with GitHub" });
+  expect(github.getAttribute("href")).toBe("/api/v1/auth/github?next=%2Finvite%2FGOOD");
+
+  fireEvent.click(screen.getByRole("button", { name: "Continue as local developer" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Join as Asha Rao" }));
+  await waitFor(() => expect(where(router)).toBe("/"));
+  expect(sent.at(-1)).toEqual({
+    path: "/api/v1/invitations/accept",
+    body: JSON.stringify({ token: "GOOD" }),
+  });
+});
+
+test("explains a link that is used up", async () => {
+  open("/invite/OLD");
+  expect(await screen.findByText("This link does not work")).toBeTruthy();
+  expect(screen.getByText("Ask for a new one.")).toBeTruthy();
+});
+
+test("changes the team", async () => {
+  signedIn = true;
+  const router = open("/projects/7");
+  const menu = await screen.findByRole("button", { name: /Team: Northwind/ });
+  fireEvent.keyDown(menu, { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "Asha at home" }));
+  await waitFor(() => expect(where(router)).toBe("/"));
+  expect(sent).toEqual([{ path: "/api/v1/me/organization", body: JSON.stringify({ id: "3" }) }]);
 });

@@ -13,13 +13,15 @@ import (
 )
 
 const addMember = `-- name: AddMember :exec
-INSERT INTO memberships (org_id, user_id, role, created_at) VALUES ($1, $2, $3, $4)
+INSERT INTO memberships (org_id, user_id, role, invited, created_at) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (org_id, user_id) DO NOTHING
 `
 
 type AddMemberParams struct {
 	OrgID     uuid.UUID
 	UserID    uuid.UUID
 	Role      string
+	Invited   bool
 	CreatedAt time.Time
 }
 
@@ -28,6 +30,7 @@ func (q *Queries) AddMember(ctx context.Context, arg AddMemberParams) error {
 		arg.OrgID,
 		arg.UserID,
 		arg.Role,
+		arg.Invited,
 		arg.CreatedAt,
 	)
 	return err
@@ -60,7 +63,10 @@ func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganization
 }
 
 const createSession = `-- name: CreateSession :exec
-INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ($1, $2, $3, $4)
+INSERT INTO sessions (token_hash, user_id, org_id, created_at, expires_at) VALUES ($1, $2, coalesce(
+    $5::uuid,
+    (SELECT m.org_id FROM memberships m WHERE m.user_id = $2 ORDER BY m.active_at DESC NULLS LAST, m.created_at LIMIT 1)
+), $3, $4)
 `
 
 type CreateSessionParams struct {
@@ -68,14 +74,17 @@ type CreateSessionParams struct {
 	UserID    uuid.UUID
 	CreatedAt time.Time
 	ExpiresAt time.Time
+	OrgID     *uuid.UUID
 }
 
+// Without a wish, a session starts in the team where they worked last.
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
 	_, err := q.db.Exec(ctx, createSession,
 		arg.TokenHash,
 		arg.UserID,
 		arg.CreatedAt,
 		arg.ExpiresAt,
+		arg.OrgID,
 	)
 	return err
 }
@@ -114,13 +123,13 @@ func (q *Queries) FindAbandonedOrganization(ctx context.Context) (uuid.UUID, err
 }
 
 const getSession = `-- name: GetSession :one
-SELECT u.id, u.github_id, u.login, u.name, u.email, u.avatar_url, u.created_at, o.id, o.name, o.created_at, m.role
+SELECT u.id, u.github_id, u.login, u.name, u.email, u.avatar_url, u.created_at, o.id, o.name, o.created_at, m.role, m.active_at
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 JOIN memberships m ON m.user_id = u.id
 JOIN organizations o ON o.id = m.org_id
 WHERE s.token_hash = $1 AND s.expires_at > $2
-ORDER BY m.created_at
+ORDER BY coalesce(m.org_id = s.org_id, false) DESC, m.created_at
 LIMIT 1
 `
 
@@ -133,6 +142,7 @@ type GetSessionRow struct {
 	User         User
 	Organization Organization
 	Role         string
+	ActiveAt     *time.Time
 }
 
 func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (GetSessionRow, error) {
@@ -150,8 +160,37 @@ func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (GetSess
 		&i.Organization.Name,
 		&i.Organization.CreatedAt,
 		&i.Role,
+		&i.ActiveAt,
 	)
 	return i, err
+}
+
+const isInvited = `-- name: IsInvited :one
+SELECT EXISTS (
+    SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE u.github_id = $1 AND m.invited
+)
+`
+
+func (q *Queries) IsInvited(ctx context.Context, githubID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, isInvited, githubID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const saveActivity = `-- name: SaveActivity :exec
+UPDATE memberships SET active_at = $1::timestamptz WHERE org_id = $2 AND user_id = $3
+`
+
+type SaveActivityParams struct {
+	Now    time.Time
+	OrgID  uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) SaveActivity(ctx context.Context, arg SaveActivityParams) error {
+	_, err := q.db.Exec(ctx, saveActivity, arg.Now, arg.OrgID, arg.UserID)
+	return err
 }
 
 const saveUser = `-- name: SaveUser :one
