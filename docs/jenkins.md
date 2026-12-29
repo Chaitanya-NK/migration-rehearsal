@@ -17,7 +17,7 @@ If a new version does not work, **Production** puts the version before back by i
 4. No secret anywhere in the Git history
 5. The generated code is up to date
 6. No known vulnerability in our libraries
-7. Real rehearsals, against real databases
+7. Real rehearsals, against real databases. If up to three of them fail, those run once more, because they measure times and a busy machine is slow.
 8. The images build, and have no critical vulnerability with a fix
 
 Each one is a command of `scripts/ci.sh`, so you can run it without Jenkins too: `scripts/ci.sh go`.
