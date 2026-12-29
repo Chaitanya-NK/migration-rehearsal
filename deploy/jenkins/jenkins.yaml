@@ -30,7 +30,7 @@ jenkins:
         nodeProperties:
           - envVars:
               env:
-                - { key: DOCKER_HOST, value: "unix:///run/ci/docker.sock" }
+                - { key: DOCKER_HOST, value: "unix:///ci/docker.sock" }
                 - { key: CI_DOCKER_HOST, value: docker }
                 - { key: TMPDIR, value: /ci/tmp }
                 - { key: GOPATH, value: /ci/cache/go }

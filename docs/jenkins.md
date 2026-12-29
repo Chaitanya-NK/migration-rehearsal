@@ -29,7 +29,7 @@ make jenkins         # start it, or apply new settings
 make jenkins-stop    # stop it, and keep its data
 ```
 
-It is at <http://jenkins.localhost:18081>, with the user `admin`. Both pipelines are in the folder **Migration Rehearsal**. Jenkins asks GitHub for new commits every minute, because GitHub cannot call your machine. If you push several commits together, it checks the last one.
+It is at <http://jenkins.localhost:18081>, with the user `admin`. Both pipelines are in the folder **Migration Rehearsal**. For the view of Blue Ocean, choose **Open Blue Ocean** on the left, or go to <http://jenkins.localhost:18081/blue>. Jenkins asks GitHub for new commits every minute, because GitHub cannot call your machine. If you push several commits together, it checks the last one.
 
 To deploy, open **Production → Build with Parameters** and choose the kind of version. When all checks have passed, it waits up to a day for you to press **Deploy**. To go back to an older version, start it with that version in `EXISTING`.
 

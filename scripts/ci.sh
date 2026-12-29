@@ -51,6 +51,7 @@ integration() {
 
 case "${1:-}" in
   prepare)
+    docker version --format 'Docker {{.Server.Version}}' # better now than after 20 minutes
     go mod download
     pnpm install --frozen-lockfile
     ;;

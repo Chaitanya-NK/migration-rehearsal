@@ -1,3 +1,4 @@
+blueocean
 configuration-as-code
 credentials-binding
 git
