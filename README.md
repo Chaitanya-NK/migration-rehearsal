@@ -39,6 +39,12 @@ To rehearse a migration, and a safer version if it needs one (`--risky 500ms` an
 go run ./cmd/rehearse run --schema test/scenarios/shop/schema.sql --one-transaction --safer test/scenarios/shop/add_column.sql
 ```
 
+## How it runs
+
+![One small server runs the console, the API, PostgreSQL and the worker. Jenkins deploys to it, and it uses S3, SES, Secrets Manager and an IAM role at AWS.](docs/architecture.svg)
+
+[docs/adr](docs/adr) has the reasons for the main decisions.
+
 ## Layout
 
 ```
