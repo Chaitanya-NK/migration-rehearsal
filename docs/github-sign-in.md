@@ -12,14 +12,14 @@ Open this link. It fills in the form for your own machine:
 
 Then check these fields:
 
-| Field | Value |
-| --- | --- |
-| GitHub App name | Any name that is free, such as `rehearsal-your-login-dev` |
-| Homepage URL | `http://localhost:5173` |
-| Callback URL | `http://localhost:5173/api/v1/auth/github/callback` |
-| Webhook, Active | Off |
-| Account permissions, Email addresses | Read-only |
-| Where can this GitHub App be installed? | Only on this account |
+| Field                                   | Value                                                     |
+| --------------------------------------- | --------------------------------------------------------- |
+| GitHub App name                         | Any name that is free, such as `rehearsal-your-login-dev` |
+| Homepage URL                            | `http://localhost:5173`                                   |
+| Callback URL                            | `http://localhost:5173/api/v1/auth/github/callback`       |
+| Webhook, Active                         | Off                                                       |
+| Account permissions, Email addresses    | Read-only                                                 |
+| Where can this GitHub App be installed? | Only on this account                                      |
 
 A public server needs its own app, with its own address in both URLs.
 
@@ -55,10 +55,10 @@ Two groups of people can sign in:
 
 An owner can invite anybody, so choose your owners with the same care as the list. When you remove somebody from their last team, they can no longer sign in, unless they are on the list.
 
-| Role | Can |
-| --- | --- |
-| Owner | Do everything, manage the people, and delete projects |
-| Member | Start and cancel rehearsals, and change projects |
-| Viewer | Read everything in the team |
+| Role   | Can                                                   |
+| ------ | ----------------------------------------------------- |
+| Owner  | Do everything, manage the people, and delete projects |
+| Member | Start and cancel rehearsals, and change projects      |
+| Viewer | Read everything in the team                           |
 
 A session lasts 30 days. We store only a hash of it, and of the secret in an invitation. We forget the access token of GitHub as soon as we know who somebody is.

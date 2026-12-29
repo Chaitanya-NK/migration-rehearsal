@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -42,9 +43,10 @@ type Options struct {
 	Owner           string // optional; RemoveLeftovers finds the sandbox by it
 }
 
-// DefaultOptions suit a laptop.
+// DefaultOptions suit a laptop and a small server.
 func DefaultOptions() Options {
-	return Options{PostgresVersion: 17, MaxLifetime: 30 * time.Minute, MemoryBytes: 2 << 30, CPUs: 2}
+	cpus := min(2, float64(runtime.NumCPU())) // Docker refuses more than the machine has
+	return Options{PostgresVersion: 17, MaxLifetime: 30 * time.Minute, MemoryBytes: 2 << 30, CPUs: cpus}
 }
 
 func (o Options) validate() error {

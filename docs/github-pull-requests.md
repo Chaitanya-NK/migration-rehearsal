@@ -12,11 +12,11 @@ You need the GitHub App from [Sign in with GitHub](github-sign-in.md) first.
 2. Choose **Permissions & events** on the left, and open **Repository permissions**.
 3. Set these three. Leave all others as they are.
 
-   | Permission | Access |
-   | --- | --- |
-   | Checks | Read and write |
-   | Contents | Read-only |
-   | Pull requests | Read-only |
+   | Permission    | Access         |
+   | ------------- | -------------- |
+   | Checks        | Read and write |
+   | Contents      | Read-only      |
+   | Pull requests | Read-only      |
 
 4. Choose **Save changes** at the bottom.
 
@@ -70,9 +70,9 @@ If the check says that something "already exists", the schema is too new: it con
 
 ## What GitHub shows
 
-| Verdict | Check |
-| --- | --- |
-| Safe | Passes |
-| Risky | Neutral, which does not stop a merge |
+| Verdict                              | Check                                           |
+| ------------------------------------ | ----------------------------------------------- |
+| Safe                                 | Passes                                          |
+| Risky                                | Neutral, which does not stop a merge            |
 | Dangerous, or it cannot be rehearsed | Fails, or neutral if you have switched that off |
-| No new migrations | Skipped, which does not stop a merge |
+| No new migrations                    | Skipped, which does not stop a merge            |

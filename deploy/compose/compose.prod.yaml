@@ -1,4 +1,5 @@
-# One production host. Set the variables listed in prod.env.example.
+# The production server. deploy/server/up.sh starts it, with the settings from
+# deploy/server/prod.env and the secrets from AWS. See docs/server.md.
 name: rehearsal
 
 x-service: &service
@@ -6,13 +7,18 @@ x-service: &service
   read_only: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
+  logging: &logging { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+
+x-database: &database "postgres://rehearsal:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/rehearsal?sslmode=disable"
 
 services:
+  # It has no port on the server, so only the services below can reach it.
   postgres:
     image: postgres:17
     restart: unless-stopped
-    environment: { POSTGRES_USER: rehearsal, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}", POSTGRES_DB: rehearsal }
+    environment: { POSTGRES_USER: rehearsal, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}", POSTGRES_DB: rehearsal }
     volumes: ["postgres:/var/lib/postgresql/data"]
+    logging: *logging
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U rehearsal"]
       interval: 2s
@@ -24,36 +30,60 @@ services:
     image: ${IMAGE_PREFIX:?set IMAGE_PREFIX}/migrate:${VERSION:?set VERSION}
     restart: "no"
     environment:
-      DATABASE_URL: "${DATABASE_URL:?set DATABASE_URL}"
+      DATABASE_URL: *database
       APP_ENV: production
     depends_on: { postgres: { condition: service_healthy } }
 
   api:
     <<: *service
-    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX}/api:${VERSION:?set VERSION}
+    image: ${IMAGE_PREFIX}/api:${VERSION}
     environment:
-      DATABASE_URL: "${DATABASE_URL:?set DATABASE_URL}"
+      DATABASE_URL: *database
       APP_ENV: production
       PUBLIC_URL: "https://${SITE_ADDRESS:?set SITE_ADDRESS}"
       GITHUB_CLIENT_ID: "${GITHUB_CLIENT_ID:?set GITHUB_CLIENT_ID}"
       GITHUB_CLIENT_SECRET: "${GITHUB_CLIENT_SECRET:?set GITHUB_CLIENT_SECRET}"
+      GITHUB_PRIVATE_KEY: "${GITHUB_PRIVATE_KEY:-}"
       SIGN_IN_ALLOWED: "${SIGN_IN_ALLOWED:?set SIGN_IN_ALLOWED}"
+      EMAIL_FROM: "${EMAIL_FROM:-}"
     depends_on: { migrate: { condition: service_completed_successfully } }
 
+  # The worker starts sandboxes with the Docker engine of the server. Whoever controls
+  # that engine controls the server, so only our own code runs in this container. The
+  # SQL of users runs in the sandboxes, which have no network and no such access.
   worker:
     <<: *service
-    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX}/worker:${VERSION:?set VERSION}
+    image: ${IMAGE_PREFIX}/worker:${VERSION}
+    stop_grace_period: 40s
+    group_add: ["${DOCKER_GID:?set DOCKER_GID}"]
     environment:
-      DATABASE_URL: "${DATABASE_URL:?set DATABASE_URL}"
+      DATABASE_URL: *database
       APP_ENV: production
+      WORKER_ID: server
+      PUBLIC_URL: "https://${SITE_ADDRESS}"
+      GITHUB_CLIENT_ID: "${GITHUB_CLIENT_ID}"
+      GITHUB_PRIVATE_KEY: "${GITHUB_PRIVATE_KEY:-}"
+      EMAIL_FROM: "${EMAIL_FROM:-}"
+      REHEARSAL_AWS_REGION: "${REHEARSAL_AWS_REGION:-}"
+      REHEARSAL_AWS_ACCOUNT: "${REHEARSAL_AWS_ACCOUNT:-}"
+      REHEARSAL_AWS_PROFILE: "${REHEARSAL_AWS_PROFILE:-}"
+      REHEARSAL_AWS_CONFIG_FILE: /aws
+      # Docker mounts the socket of a sandbox from here, so the folder needs the same
+      # name inside and outside.
+      TMPDIR: /var/lib/rehearsal/tmp
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/rehearsal/tmp:/var/lib/rehearsal/tmp
+      - "${REHEARSAL_AWS_CONFIG_FILE:?set REHEARSAL_AWS_CONFIG_FILE}:/aws:ro"
     depends_on: { migrate: { condition: service_completed_successfully } }
 
   console:
-    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX}/console:${VERSION:?set VERSION}
+    image: ${IMAGE_PREFIX}/console:${VERSION}
     restart: unless-stopped
-    environment: { SITE_ADDRESS: "${SITE_ADDRESS:?set SITE_ADDRESS}" }
+    environment: { SITE_ADDRESS: "${SITE_ADDRESS}" }
     ports: ["80:80", "443:443"]
     volumes: ["caddy:/data"]
+    logging: *logging
     depends_on: [api]
 
 volumes:

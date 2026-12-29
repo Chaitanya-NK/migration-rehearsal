@@ -2,10 +2,10 @@
 
 Secrets live in AWS Secrets Manager, and not in a file. Each environment has one secret. It is a JSON object with the names and values of environment variables.
 
-| Environment | Secret | Who can read it |
-| --- | --- | --- |
-| Development | `rehearsal/dev` | You, through the `RehearsalDev` role in IAM Identity Center |
-| Production | `rehearsal/prod` | Only the server. It comes together with the deployment. |
+| Environment | Secret           | Who can read it                                                                                  |
+| ----------- | ---------------- | ------------------------------------------------------------------------------------------------ |
+| Development | `rehearsal/dev`  | You, through the `RehearsalDev` role in IAM Identity Center                                      |
+| Production  | `rehearsal/prod` | The [server](server.md), through the role `rehearsal-prod`. Only an administrator can change it. |
 
 `.env` only says where the secrets are. It also has the address of the database on your own machine, which nobody else can reach.
 
