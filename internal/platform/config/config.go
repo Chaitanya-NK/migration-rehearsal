@@ -73,6 +73,8 @@ type Worker struct {
 	// one with the same ID. The default is the name of the machine.
 	ID                string        `env:"WORKER_ID"`
 	HeartbeatInterval time.Duration `env:"WORKER_HEARTBEAT_INTERVAL" envDefault:"5s"`
+	// SandboxMemoryMB is what the database of one rehearsal may use.
+	SandboxMemoryMB int `env:"SANDBOX_MEMORY_MB" envDefault:"2048"`
 }
 
 type validator interface{ validate() error }
@@ -136,7 +138,12 @@ func (c API) validateSignIn() error {
 }
 
 func (c Worker) validate() error {
+	var memory error
+	if c.SandboxMemoryMB < 256 {
+		memory = errors.New("SANDBOX_MEMORY_MB must be 256 or more")
+	}
 	return errors.Join(
+		memory,
 		c.Common.validate(),
 		publicURL(c.PublicURL),
 		c.GitHubApp.validate(c.GitHubClientID),

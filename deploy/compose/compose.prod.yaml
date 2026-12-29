@@ -67,14 +67,13 @@ services:
       REHEARSAL_AWS_REGION: "${REHEARSAL_AWS_REGION:-}"
       REHEARSAL_AWS_ACCOUNT: "${REHEARSAL_AWS_ACCOUNT:-}"
       REHEARSAL_AWS_PROFILE: "${REHEARSAL_AWS_PROFILE:-}"
-      REHEARSAL_AWS_CONFIG_FILE: /aws
+      SANDBOX_MEMORY_MB: "${SANDBOX_MEMORY_MB:-2048}"
       # Docker mounts the socket of a sandbox from here, so the folder needs the same
       # name inside and outside.
       TMPDIR: /var/lib/rehearsal/tmp
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/lib/rehearsal/tmp:/var/lib/rehearsal/tmp
-      - "${REHEARSAL_AWS_CONFIG_FILE:?set REHEARSAL_AWS_CONFIG_FILE}:/aws:ro"
     depends_on: { migrate: { condition: service_completed_successfully } }
 
   console:

@@ -81,6 +81,7 @@ docs/adr             Why things are the way they are
 | `BACKUP_BUCKET` | none; the bucket in S3 for [backups](docs/backups.md) | backup |
 | `REHEARSAL_SECRET_ID` | none; the secret in AWS with all other settings that are secret | all but rehearse |
 | `REHEARSAL_AWS_REGION`, `REHEARSAL_AWS_ACCOUNT` | none; needed for secrets, emails and backups | all but rehearse |
-| `REHEARSAL_AWS_PROFILE`, `REHEARSAL_AWS_CONFIG_FILE` | none; for your own machine only | secrets, worker, backup |
+| `REHEARSAL_AWS_PROFILE`, `REHEARSAL_AWS_CONFIG_FILE` | none; your own sign-in, or `server-role` on a server at AWS | secrets, worker, backup |
+| `SANDBOX_MEMORY_MB` | `2048` | worker |
 | `WORKER_ID` | host name | worker |
 | `WORKER_HEARTBEAT_INTERVAL` | `5s` | worker |

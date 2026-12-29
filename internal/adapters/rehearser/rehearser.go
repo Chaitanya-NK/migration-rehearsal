@@ -21,12 +21,14 @@ import (
 type Rehearser struct {
 	engine *docker.Engine
 	owner  string
+	memory int64
 }
 
 // New returns a Rehearser that uses this Docker engine. The owner tells its
-// sandboxes apart from others on the same machine.
-func New(engine *docker.Engine, owner string) Rehearser {
-	return Rehearser{engine: engine, owner: owner}
+// sandboxes apart from others on the same machine. Each one may use this much memory,
+// in bytes.
+func New(engine *docker.Engine, owner string, memory int64) Rehearser {
+	return Rehearser{engine: engine, owner: owner, memory: memory}
 }
 
 // Clean removes the sandboxes that this owner left behind.
@@ -90,6 +92,7 @@ const enoughRows = 10_000
 func (r Rehearser) run(ctx context.Context, spec rehearsal.Spec, rows int64, on func(pipeline.Event)) (_ pipeline.Outcome, err error) {
 	opts := docker.DefaultOptions()
 	opts.Owner = r.owner
+	opts.MemoryBytes = r.memory
 	opts.PostgresVersion = spec.Settings.PostgresVersion
 	box, err := docker.Start(ctx, r.engine, opts)
 	if err != nil {
