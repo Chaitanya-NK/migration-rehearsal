@@ -8,9 +8,9 @@ Every rehearsal starts its own PostgreSQL, so production needs a Docker engine. 
 
 ## Decision
 
-One Ubuntu server runs everything with Docker Compose. Nothing depends on the provider: the images run on Arm and Intel, and the scripts need only SSH.
+One Ubuntu server runs everything with Docker Compose. Nothing depends on the provider: the images run on any Arm server, and the scripts need only SSH.
 
-GitHub builds the images for each tag. A person deploys from their own machine, so neither GitHub nor AWS can log in to the server.
+[Jenkins](0009-jenkins.md) builds and deploys from the laptop of the maintainer, so neither GitHub nor AWS can log in to the server.
 
 The server is not at AWS, so it needs a key. The key can only ask for one role, and only from the address of the server. The role can read its secret, add and read backups, and send emails.
 

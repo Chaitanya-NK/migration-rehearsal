@@ -11,6 +11,17 @@ resource "aws_secretsmanager_secret" "app" {
   }
 }
 
+# What Jenkins needs on the same laptop. It is separate, so that the product never sees
+# the keys of the server.
+resource "aws_secretsmanager_secret" "ci" {
+  name        = "rehearsal/ci"
+  description = "Jenkins on a laptop: its password, a GitHub token and the key of the server."
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 # RehearsalDev: what the product needs while it runs on your own machine.
 data "aws_ssoadmin_instances" "this" {}
 
@@ -39,13 +50,13 @@ resource "aws_ssoadmin_permission_set" "dev" {
 
 data "aws_iam_policy_document" "dev" {
   statement {
-    sid = "OwnSecret"
+    sid = "OwnSecrets"
     actions = [
       "secretsmanager:DescribeSecret",
       "secretsmanager:GetSecretValue",
       "secretsmanager:PutSecretValue",
     ]
-    resources = [aws_secretsmanager_secret.app.arn]
+    resources = [aws_secretsmanager_secret.app.arn, aws_secretsmanager_secret.ci.arn]
   }
 
   statement {

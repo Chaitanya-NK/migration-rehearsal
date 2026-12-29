@@ -9,7 +9,7 @@ COMPOSE := docker compose -f deploy/compose/compose.dev.yaml
 # Runs a command with the secrets from AWS, if REHEARSAL_SECRET_ID is set.
 WITH_SECRETS = bin/secrets run --
 
-.PHONY: help setup dev stop reset logs generate fmt lint test test-go build build-go check schema dev-with-secrets bin-secrets aws-login secrets bin-backup backup backups restore server-secrets server-setup server-key server-status server-restore deploy
+.PHONY: help setup dev stop reset logs generate fmt lint test test-go build build-go check schema dev-with-secrets bin-secrets aws-login secrets bin-backup backup backups restore jenkins jenkins-secrets jenkins-stop server-secrets server-setup server-key server-status server-restore deploy
 
 help: ## Show this list
 	@grep -hE '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -62,6 +62,15 @@ backups: bin-backup ## Show the backups in S3
 restore: bin-backup ## Go back to a backup: make restore BACKUP=latest
 	@$(COMPOSE) up --detach --wait postgres 2>/dev/null
 	@scripts/restore.sh "$(or $(BACKUP),latest)"
+
+jenkins: bin-secrets ## Start Jenkins, or apply new settings
+	@scripts/jenkins.sh up
+
+jenkins-secrets: bin-secrets ## Type in the secrets of Jenkins
+	@scripts/jenkins.sh secrets
+
+jenkins-stop: ## Stop Jenkins and keep its data
+	@scripts/jenkins.sh stop
 
 deploy: ## Start a version on the server: make deploy VERSION=v0.1.0
 	@scripts/server.sh deploy "$(VERSION)"

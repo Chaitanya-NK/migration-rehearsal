@@ -19,7 +19,7 @@ Load `.env` again in every new terminal.
 
 Open http://localhost:5173 and choose **Continue as local developer**. On the page **System status**, all three parts should say **Working**.
 
-To sign in with GitHub instead, see [docs/github-sign-in.md](docs/github-sign-in.md). To check the migrations of pull requests, see [docs/github-pull-requests.md](docs/github-pull-requests.md). For your own CI and scripts, see [docs/api-tokens.md](docs/api-tokens.md). Secrets live in AWS: see [docs/secrets.md](docs/secrets.md). Backups go to S3: see [docs/backups.md](docs/backups.md). To run it on a server, see [docs/server.md](docs/server.md).
+To sign in with GitHub instead, see [docs/github-sign-in.md](docs/github-sign-in.md). To check the migrations of pull requests, see [docs/github-pull-requests.md](docs/github-pull-requests.md). For your own CI and scripts, see [docs/api-tokens.md](docs/api-tokens.md). Secrets live in AWS: see [docs/secrets.md](docs/secrets.md). Backups go to S3: see [docs/backups.md](docs/backups.md). To run it on a server, see [docs/server.md](docs/server.md). Jenkins checks every commit and deploys: see [docs/jenkins.md](docs/jenkins.md).
 
 From another terminal:
 

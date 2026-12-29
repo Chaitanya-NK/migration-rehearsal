@@ -38,6 +38,9 @@ echo "Waiting for https://$SITE_ADDRESS. The first time, it needs a minute for i
 for _ in $(seq 60); do
   answer="$(curl --silent --max-time 5 --resolve "$SITE_ADDRESS:443:127.0.0.1" "https://$SITE_ADDRESS/api/v1/system" || true)"
   if grep -q "\"$VERSION\"" <<<"$answer"; then
+    if [ -e version ] && [ "$(cat version)" != "$VERSION" ]; then
+      mv version previous # for "server.sh back"
+    fi
     echo "$VERSION" > version
     echo "$VERSION is live."
     exit 0

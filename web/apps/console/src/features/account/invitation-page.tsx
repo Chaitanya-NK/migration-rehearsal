@@ -69,7 +69,9 @@ function Join({ token, team, name }: { token: string; team: string; name: string
   const accept = useMutation({
     mutationFn: () => api.acceptInvitation(token),
     onSuccess: async () => {
-      queryClient.clear(); // everything so far was about another team
+      // Everything so far was about another team. This page keeps its invitation until it
+      // is gone, because asking again would say that the link is used up.
+      queryClient.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== "invitation" });
       await navigate("/");
     },
   });
