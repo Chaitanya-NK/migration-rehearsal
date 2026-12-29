@@ -1,6 +1,7 @@
 # SITE_ADDRESS is a domain in production, which turns on automatic HTTPS.
 {$SITE_ADDRESS::80} {
 	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
 
 	@backend path /api/* /webhooks/*
 	handle @backend {

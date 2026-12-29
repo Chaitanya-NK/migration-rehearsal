@@ -9,10 +9,10 @@ COMPOSE := docker compose -f deploy/compose/compose.dev.yaml
 # Runs a command with the secrets from AWS, if REHEARSAL_SECRET_ID is set.
 WITH_SECRETS = bin/secrets run --
 
-.PHONY: help setup dev stop reset logs generate fmt lint test test-go build build-go check schema dev-with-secrets bin-secrets aws-login secrets bin-backup backup backups restore
+.PHONY: help setup dev stop reset logs generate fmt lint test test-go build build-go check schema dev-with-secrets bin-secrets aws-login secrets bin-backup backup backups restore server-secrets server-setup server-key server-status server-restore deploy
 
 help: ## Show this list
-	@grep -hE '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
+	@grep -hE '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
 
 setup: ## Install dependencies (run once after cloning)
 	go mod tidy
@@ -60,7 +60,26 @@ backups: bin-backup ## Show the backups in S3
 	@bin/backup list
 
 restore: bin-backup ## Go back to a backup: make restore BACKUP=latest
+	@$(COMPOSE) up --detach --wait postgres 2>/dev/null
 	@scripts/restore.sh "$(or $(BACKUP),latest)"
+
+deploy: ## Start a version on the server: make deploy VERSION=v0.1.0
+	@scripts/server.sh deploy "$(VERSION)"
+
+server-setup: ## Prepare a new server
+	@scripts/server.sh setup
+
+server-secrets: bin-secrets ## Type in the secrets of production
+	@scripts/server.sh secrets
+
+server-key: ## Give the server a new key for AWS
+	@scripts/server.sh key
+
+server-status: ## Show what runs on the server, and its backups
+	@scripts/server.sh status
+
+server-restore: ## Go back to a backup on the server: BACKUP=latest
+	@scripts/server.sh restore "$(BACKUP)"
 
 generate: ## Rebuild code from the API contract and the SQL queries
 	$(TOOL) oapi-codegen -config api/server.codegen.yaml api/openapi.yaml

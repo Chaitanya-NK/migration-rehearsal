@@ -15,6 +15,8 @@ Stop `make dev` before you restore. Your current database is not lost: it stays 
 
 After a restore, everything is as it was at that time. **An API token that you revoked since then works again**, and so does a person whom you removed from a team. Do both again.
 
+On the [server](server.md), a backup runs every night and before every new version. It goes to a bucket of its own.
+
 ## Set it up
 
 `infra/dev` makes the bucket. Then set its name in `.env`, next to the settings from [secrets](secrets.md):
