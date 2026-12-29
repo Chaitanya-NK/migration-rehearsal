@@ -31,6 +31,20 @@ make server-status                                    # shows the names
 make server-restore BACKUP=2026-12-27T10:46:05Z
 ```
 
+## Make it yours
+
+These files have the names of our own installation. Change them before you set up yours:
+
+| File                         | What                                                                                            |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- |
+| `deploy/server/prod.env`     | the address of the site, the sender of the emails, the AWS account, the bucket and the registry |
+| `infra/dev` and `infra/prod` | the defaults in `variables.tf`, and the bucket for the state in `versions.tf`                   |
+| `scripts/ci.sh`              | the registry                                                                                    |
+| `deploy/jenkins`             | the repository in `jobs.groovy`, and the site in `production.Jenkinsfile`                       |
+| `deploy/server/known_hosts`  | delete it; `make server-trust` makes a new one                                                  |
+
+The domain of the sender must be verified in SES first.
+
 ## Set it up
 
 ### 1. Your SSH key

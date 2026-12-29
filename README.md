@@ -1,43 +1,65 @@
 # Migration Rehearsal
 
-Test a PostgreSQL migration before production does. Migration Rehearsal will run it on a throwaway database under simulated traffic, show what it blocks, and try a safer version.
+**See what a PostgreSQL migration blocks before your users do.**
 
-**Status: milestone 5.** People sign in with GitHub, and every team sees only its own rehearsals. A project remembers a schema and its test conditions. You can rehearse a migration from the console or the command line, watch it live, and read a full report. If it is not safe, the tool writes a safer version, rehearses that too, and compares the two. A second run with fewer rows shows how the times grow with the table.
+A migration can be correct and still take your site down: while it changes a table, every request to that table waits. Migration Rehearsal runs your migration on a throwaway database, sends traffic to it at the same time, and measures who has to wait and for how long. If the migration is dangerous, it writes a safer version, rehearses that too, and compares the two.
 
-## Start
+[![The report of a dangerous migration: reads and writes on the table orders waited for 13.8 seconds, and the safer version needed 42 milliseconds.](docs/images/report.png)](docs/images/demo.mp4)
 
-You need Go 1.27, Node 22.22.2 or newer, pnpm, Docker and golangci-lint 2.
+**[Watch the demo](docs/images/demo.mp4)** (one minute, no sound)
+
+## What it does
+
+- **Measures instead of guessing.** It fills the tables with up to 5 million generated rows, sends reads and writes, and watches every lock.
+- **Never needs your data.** You give it a schema. It makes up the rows.
+- **Writes safer migrations.** For example, it changes rows in small groups, and builds indexes without stopping writes. Then it rehearses its own version, and shows both side by side.
+- **Checks pull requests.** It finds new migrations in a GitHub repository, rehearses them, and shows the verdict next to your other checks.
+- **Works for a team.** Projects, roles, invitations, emails, API tokens and an audit log are included.
+
+It knows PostgreSQL 14 to 17.
+
+![The original migration next to the safer version: 13.8 seconds against 42 milliseconds.](docs/images/compare.png)
+
+## Try it
+
+You need Docker, Go 1.27, Node 22.22.2 or newer and pnpm. You do not need an account at GitHub or AWS.
 
 ```bash
+git clone https://github.com/Chaitanya-NK/migration-rehearsal.git
+cd migration-rehearsal
 cp .env.example .env
 set -a; source .env; set +a
 make setup
 make dev
 ```
 
-Load `.env` again in every new terminal.
+Open http://localhost:5173 and choose **Continue as local developer**. The repository has a [schema](test/scenarios/shop/schema.sql) and a [dangerous migration](test/scenarios/shop/add_column.sql) to start with. Choose 1M rows, and **Run in one transaction**.
 
-Open http://localhost:5173 and choose **Continue as local developer**. On the page **System status**, all three parts should say **Working**.
-
-To sign in with GitHub instead, see [docs/github-sign-in.md](docs/github-sign-in.md). To check the migrations of pull requests, see [docs/github-pull-requests.md](docs/github-pull-requests.md). For your own CI and scripts, see [docs/api-tokens.md](docs/api-tokens.md). Secrets live in AWS: see [docs/secrets.md](docs/secrets.md). Backups go to S3: see [docs/backups.md](docs/backups.md). To run it on a server, see [docs/server.md](docs/server.md). Jenkins checks every commit and deploys: see [docs/jenkins.md](docs/jenkins.md).
-
-From another terminal:
-
-```bash
-go run ./cmd/rehearse status
-```
-
-## Commands
-
-Run `make` to list them. The two you will use most are `make check`, which runs what CI runs, and `make generate`, which rebuilds code after a change to `api/openapi.yaml` or `db/queries`.
-
-The database tests run only when `TEST_DATABASE_URL` is set, which `.env` does for you.
-
-To rehearse a migration, and a safer version if it needs one (`--risky 500ms` and `--dangerous 3s` change the limits):
+Or stay in the terminal. This needs only Docker and Go:
 
 ```bash
 go run ./cmd/rehearse run --schema test/scenarios/shop/schema.sql --one-transaction --safer test/scenarios/shop/add_column.sql
 ```
+
+## What it cannot tell you
+
+A rehearsal is an estimate. Your production has other hardware, other data and other traffic, so the times will differ. What it does show reliably is which statements stop whom, and whether that grows with the table.
+
+It does not support migrations that need superuser rights or extensions that the official PostgreSQL image does not have.
+
+## Guides
+
+| I want to                             | Read                                                                                                             |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Sign in with GitHub                   | [Sign in with GitHub](docs/github-sign-in.md)                                                                    |
+| Check the migrations in pull requests | [Checks on pull requests](docs/github-pull-requests.md)                                                          |
+| Use it in my own CI                   | [API tokens](docs/api-tokens.md)                                                                                 |
+| Run it for my team                    | [The server](docs/server.md), [secrets](docs/secrets.md), [emails](docs/email.md) and [backups](docs/backups.md) |
+| Change a setting                      | [Settings](docs/settings.md)                                                                                     |
+| Check commits and deploy with Jenkins | [Jenkins](docs/jenkins.md)                                                                                       |
+| Change the code                       | [Contributing](CONTRIBUTING.md)                                                                                  |
+
+**Let in only people you trust.** The tool runs their SQL. It does so in sandboxes without a network and without superuser rights, but read [Security](SECURITY.md) first.
 
 ## How it runs
 
@@ -65,29 +87,6 @@ scripts/             Helpers for development and the server
 docs/adr             Why things are the way they are
 ```
 
-## Settings
+## License
 
-| Variable | Default | Used by |
-| --- | --- | --- |
-| `DATABASE_URL` | required | api, worker, migrate |
-| `APP_ENV` | `development` | all |
-| `LOG_LEVEL` | `info` | all |
-| `API_ADDR` | `:8080` | api |
-| `SHUTDOWN_TIMEOUT` | `15s` | api |
-| `WORKER_STALE_AFTER` | `20s` | api |
-| `PUBLIC_URL` | `http://localhost:5173` | api, worker |
-| `GITHUB_CLIENT_ID` | none; required in production | api, worker |
-| `GITHUB_CLIENT_SECRET` | none; required in production | api |
-| `GITHUB_PRIVATE_KEY` | none; turns on the checks of pull requests | api, worker |
-| `GITHUB_EVERY` | `30s` | worker |
-| `SIGN_IN_ALLOWED` | none; GitHub logins, separated by commas | api |
-| `REHEARSAL_URL` | `http://localhost:8080` | rehearse |
-| `REHEARSAL_TOKEN` | none; needed by `check` and `schema` | rehearse |
-| `EMAIL_FROM` | none; turns on [emails](docs/email.md) | api, worker |
-| `BACKUP_BUCKET` | none; the bucket in S3 for [backups](docs/backups.md) | backup |
-| `REHEARSAL_SECRET_ID` | none; the secret in AWS with all other settings that are secret | all but rehearse |
-| `REHEARSAL_AWS_REGION`, `REHEARSAL_AWS_ACCOUNT` | none; needed for secrets, emails and backups | all but rehearse |
-| `REHEARSAL_AWS_PROFILE`, `REHEARSAL_AWS_CONFIG_FILE` | none; your own sign-in, or `server-role` on a server at AWS | secrets, worker, backup |
-| `SANDBOX_MEMORY_MB` | `2048` | worker |
-| `WORKER_ID` | host name | worker |
-| `WORKER_HEARTBEAT_INTERVAL` | `5s` | worker |
+[MIT](LICENSE). The screens use [Kinetic UI](https://kinetic-ui.chaitanya-nk.com/).

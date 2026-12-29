@@ -8,9 +8,9 @@ People sign in through a GitHub App. The same app can [check pull requests](gith
 
 Open this link. It fills in the form for your own machine:
 
-<https://github.com/settings/apps/new?url=http://localhost:5173&callback_urls[]=http://localhost:5173/api/v1/auth/github/callback&public=false&webhook_active=false&email_addresses=read>
+<https://github.com/settings/apps/new?url=http://localhost:5173&callback_urls[]=http://localhost:5173/api/v1/auth/github/callback&public=false&webhook_active=false>
 
-Then check these fields:
+The link cannot set the permission for email addresses. Set it yourself, and check the other fields:
 
 | Field                                   | Value                                                     |
 | --------------------------------------- | --------------------------------------------------------- |
