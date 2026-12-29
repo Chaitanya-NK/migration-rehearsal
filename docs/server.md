@@ -1,14 +1,15 @@
 # The server
 
-One Ubuntu server runs everything: the site with HTTPS, the API, the worker and the database. Any provider works, on Arm or Intel, with at least 4 GB of memory. [ADR 0008](adr/0008-one-server.md) says why.
+One Ubuntu server runs everything: the site with HTTPS, the API, the worker and the database. Any provider works, with an Arm processor and at least 4 GB of memory. [ADR 0008](adr/0008-one-server.md) says why.
 
 Run all commands on your own machine, with `.env` loaded.
 
 ## Every day
 
+New versions come from the pipeline **Production** in [Jenkins](jenkins.md). Without Jenkins, you can still start a version that it has published:
+
 ```bash
-git tag v0.2.0 && git push origin v0.2.0     # GitHub builds the images
-make deploy VERSION=v0.2.0                   # when the workflow "Release" is green
+make deploy VERSION=v0.2.0
 make server-status
 ```
 

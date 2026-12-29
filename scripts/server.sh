@@ -4,6 +4,7 @@
 #   server.sh secrets          type in the secrets of production
 #   server.sh key              give it a new key for AWS, and delete the old one
 #   server.sh deploy v0.1.0    start a version, also an older one
+#   server.sh back v0.1.0      leave this version, and start the one before
 #   server.sh status           show what runs, and the newest backups
 #   server.sh restore NAME     go back to a backup
 # SERVER is a name from ~/.ssh/config, and is "rehearsal" by default.
@@ -12,7 +13,13 @@ cd "$(dirname "$0")/.."
 server="${SERVER:-rehearsal}"
 folder=/opt/rehearsal
 # shellcheck disable=SC2029 # our own values may go into the command
-remote() { ssh "$server" "$@"; }
+remote() { ssh "${options[@]}" "$server" "$@"; }
+
+options=()
+if [ -n "${SERVER_KEY:-}" ]; then # Jenkins brings its own key, and trusts only our server
+  options=(-i "$SERVER_KEY" -o IdentitiesOnly=yes -o BatchMode=yes
+    -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=deploy/server/known_hosts")
+fi
 
 copy_files() {
   local arch
@@ -118,6 +125,12 @@ case "${1:-}" in
     copy_files
     remote "$folder/up.sh $version"
     ;;
+  back)
+    bad="${2:?name the version that does not work}"
+    remote "cd $folder && if [ \"\$(cat version 2>/dev/null)\" = '$bad' ]; then good=previous; else good=version; fi
+      if [ ! -e \$good ]; then echo 'There is no version before this one.' >&2; exit 1; fi
+      ./up.sh \"\$(cat \$good)\""
+    ;;
   status)
     remote "cd $folder && echo \"Version: \$(cat version 2>/dev/null || echo none)\"; docker ps --all --filter name=^rehearsal- --format 'table {{.Names}}\t{{.Status}}'; df -h / | tail -1 | awk '{print \"Disk: \" \$5 \" used\"}'; echo Backups:; set -a; . ./prod.env; bin/backup list | head -5"
     ;;
@@ -129,5 +142,5 @@ case "${1:-}" in
     fi
     remote "cd $folder && (set -a && . ./prod.env && ./restore.sh $name) && ./up.sh \"\$(cat version)\""
     ;;
-  *) sed -n '2,9s/^# \{0,1\}//p' "$0" && exit 1 ;;
+  *) sed -n '2,10s/^# \{0,1\}//p' "$0" && exit 1 ;;
 esac
