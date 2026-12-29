@@ -9,7 +9,7 @@ COMPOSE := docker compose -f deploy/compose/compose.dev.yaml
 # Runs a command with the secrets from AWS, if REHEARSAL_SECRET_ID is set.
 WITH_SECRETS = bin/secrets run --
 
-.PHONY: help setup dev stop reset logs generate fmt lint test test-go build build-go check schema dev-with-secrets bin-secrets aws-login secrets bin-backup backup backups restore jenkins jenkins-secrets jenkins-stop server-secrets server-setup server-key server-status server-restore deploy
+.PHONY: help setup dev stop reset logs generate fmt lint test test-go build build-go check schema dev-with-secrets bin-secrets aws-login secrets bin-backup backup backups restore jenkins jenkins-secrets jenkins-stop server-secrets server-setup server-trust server-status server-logs server-restore deploy
 
 help: ## Show this list
 	@grep -hE '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -81,11 +81,14 @@ server-setup: ## Prepare a new server
 server-secrets: bin-secrets ## Type in the secrets of production
 	@scripts/server.sh secrets
 
-server-key: ## Give the server a new key for AWS
-	@scripts/server.sh key
+server-trust: ## Write down the SSH keys of a new server
+	@scripts/server.sh trust
 
 server-status: ## Show what runs on the server, and its backups
 	@scripts/server.sh status
+
+server-logs: ## Show the last lines of the logs of the server
+	@scripts/server.sh logs
 
 server-restore: ## Go back to a backup on the server: BACKUP=latest
 	@scripts/server.sh restore "$(BACKUP)"

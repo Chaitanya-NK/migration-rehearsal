@@ -4,6 +4,8 @@
 set -euo pipefail
 user="${1:?name the user who deploys}"
 
+cloud-init status --wait >/dev/null || true # a new server is still busy with itself
+
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get install -qy docker.io docker-compose-v2 curl unattended-upgrades
@@ -13,10 +15,17 @@ usermod -aG docker "$user"
 # 65532 is the user inside our images.
 install -d -o "$user" -g "$user" -m 755 /opt/rehearsal /opt/rehearsal/bin
 install -d -o 65532 -g 65532 -m 700 /var/lib/rehearsal/tmp
-install -d -m 755 /etc/rehearsal
-if [ ! -e /etc/rehearsal/aws ]; then
-  install -o "$user" -g 65532 -m 640 /dev/null /etc/rehearsal/aws
+
+# A small server needs some room for a moment when everything runs at once.
+if [ ! -e /swapfile ]; then
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile >/dev/null
+  echo "/swapfile none swap sw 0 0" >> /etc/fstab
+  swapon -a
 fi
+echo "vm.swappiness=10" > /etc/sysctl.d/90-rehearsal.conf
+sysctl --quiet --load /etc/sysctl.d/90-rehearsal.conf
 
 cat > /etc/systemd/system/rehearsal-backup.service <<UNIT
 [Unit]

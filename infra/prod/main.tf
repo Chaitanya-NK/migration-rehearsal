@@ -9,48 +9,23 @@ resource "aws_secretsmanager_secret" "app" {
   }
 }
 
-# The server is not at AWS, so AWS cannot know it by itself. It gets a user with a key.
-# The user can do one thing: ask for the role below, and only from the server's address.
-# "make server-key" makes the key, so that it never gets into the state.
-resource "aws_iam_user" "server" {
-  name = "rehearsal-server"
-}
-
-data "aws_iam_policy_document" "server_user" {
-  statement {
-    actions   = ["sts:AssumeRole"]
-    resources = [aws_iam_role.server.arn]
-  }
-}
-
-resource "aws_iam_user_policy" "server" {
-  name   = "ask-for-the-role"
-  user   = aws_iam_user.server.name
-  policy = data.aws_iam_policy_document.server_user.json
-}
-
+# The server gets its access from this role. There is no user and no key that somebody
+# could steal.
 data "aws_iam_policy_document" "server_trust" {
   statement {
     actions = ["sts:AssumeRole"]
 
     principals {
-      type        = "AWS"
-      identifiers = [aws_iam_user.server.arn]
-    }
-
-    condition {
-      test     = "IpAddress"
-      variable = "aws:SourceIp"
-      values   = ["${var.server_ip}/32"]
+      type        = "Service"
+      identifiers = ["ec2.amazonaws.com"]
     }
   }
 }
 
 resource "aws_iam_role" "server" {
-  name                 = "rehearsal-prod"
-  description          = "What the production server may do."
-  assume_role_policy   = data.aws_iam_policy_document.server_trust.json
-  max_session_duration = 3600
+  name               = "rehearsal-prod"
+  description        = "What the production server may do."
+  assume_role_policy = data.aws_iam_policy_document.server_trust.json
 }
 
 data "aws_iam_policy_document" "server" {
@@ -95,7 +70,7 @@ data "aws_iam_policy_document" "server" {
     condition {
       test     = "NotIpAddress"
       variable = "aws:SourceIp"
-      values   = ["${var.server_ip}/32"]
+      values   = ["${aws_eip.server.public_ip}/32"]
     }
 
     condition {

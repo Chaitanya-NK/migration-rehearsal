@@ -9,15 +9,21 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials/ec2rolecreds"
+	"github.com/aws/aws-sdk-go-v2/feature/ec2/imds"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 )
+
+// ServerRole is the profile of a server at AWS. The machine then gets its access from its
+// own role, so no key is stored anywhere.
+const ServerRole = "server-role"
 
 // Settings say which account to use. They have names of their own, because the usual
 // AWS_ variables may belong to another account, such as the one of an employer.
 type Settings struct {
 	Region string
-	// Profile and ConfigFile are for a person who has signed in on their own machine.
-	// A server has neither, and gets its access from its role.
+	// Profile is ServerRole, or a profile in ConfigFile. The file is for a person who has
+	// signed in on their own machine.
 	Profile    string
 	ConfigFile string
 	// Account is the only one that we may touch.
@@ -38,7 +44,7 @@ func connect(ctx context.Context, s Settings) (aws.Config, error) {
 		return aws.Config{}, errors.New("set REHEARSAL_AWS_REGION and REHEARSAL_AWS_ACCOUNT")
 	}
 	options := []func(*config.LoadOptions) error{config.WithRegion(s.Region)}
-	if s.Profile != "" { // it then wins over keys in the AWS_ variables
+	if s.Profile != "" && s.Profile != ServerRole { // it then wins over keys in the AWS_ variables
 		options = append(options, config.WithSharedConfigProfile(s.Profile))
 	}
 	if s.ConfigFile != "" {
@@ -48,9 +54,14 @@ func connect(ctx context.Context, s Settings) (aws.Config, error) {
 	if err != nil {
 		return aws.Config{}, fmt.Errorf("read the AWS settings: %w", err)
 	}
+	if s.Profile == ServerRole {
+		cfg.Credentials = aws.NewCredentialsCache(ec2rolecreds.New(func(o *ec2rolecreds.Options) {
+			o.Client = imds.NewFromConfig(cfg)
+		}))
+	}
 	who, err := sts.NewFromConfig(cfg).GetCallerIdentity(ctx, nil)
 	if err != nil {
-		if s.Profile != "" {
+		if s.Profile != "" && s.Profile != ServerRole {
 			return aws.Config{}, fmt.Errorf(`sign in to AWS (your session may be over; try "make aws-login"): %w`, err)
 		}
 		return aws.Config{}, fmt.Errorf("sign in to AWS: %w", err)

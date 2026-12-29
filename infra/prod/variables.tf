@@ -16,12 +16,34 @@ variable "sender" {
   default     = "rehearsal@chaitanya-nk.com"
 }
 
-variable "server_ip" {
-  description = "The public IPv4 address of the server. Its key works from nowhere else."
+variable "instance_type" {
+  description = "The size of the server. t4g.small is free until 31 December 2027, for 750 hours a month."
+  type        = string
+  default     = "t4g.small"
+}
+
+variable "ssh_keys" {
+  description = "The public keys that may log in to the server: yours, and the one of Jenkins."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.ssh_keys) > 0 && alltrue([for key in var.ssh_keys : startswith(key, "ssh-ed25519 ")])
+    error_message = "Give public keys that start with ssh-ed25519."
+  }
+}
+
+variable "alert_email" {
+  description = "Who hears about it when the AWS bill grows."
   type        = string
 
   validation {
-    condition     = can(cidrhost("${var.server_ip}/32", 0))
-    error_message = "Give one IPv4 address, such as 203.0.113.7."
+    condition     = can(regex("^[^@ ]+@[^@ ]+$", var.alert_email))
+    error_message = "Give one email address."
   }
+}
+
+variable "monthly_budget" {
+  description = "In US dollars, for the whole account. It only sends emails, and stops nothing."
+  type        = number
+  default     = 15
 }

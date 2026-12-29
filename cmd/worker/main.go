@@ -59,7 +59,7 @@ func run(ctx context.Context) error {
 	}
 	newID := func() string { return uuid.Must(uuid.NewV7()).String() }
 	worker := app.Worker{
-		Jobs: postgres.NewJobs(pool), Rehearser: rehearser.New(engine, cfg.ID), Log: log, ID: cfg.ID,
+		Jobs: postgres.NewJobs(pool), Rehearser: rehearser.New(engine, cfg.ID, int64(cfg.SandboxMemoryMB)<<20), Log: log, ID: cfg.ID,
 		Poll: 2 * time.Second, Lease: 30 * time.Second, Limit: 20 * time.Minute,
 		Now: time.Now, NewID: newID,
 	}

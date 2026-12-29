@@ -176,7 +176,7 @@ func startWorker(t *testing.T, engine *docker.Engine, pool *pgxpool.Pool, id str
 	stopped := make(chan error, 1)
 	go func() {
 		stopped <- app.Worker{
-			Jobs: postgres.NewJobs(pool), Rehearser: rehearser.New(engine, id), Log: slog.New(slog.DiscardHandler), ID: id,
+			Jobs: postgres.NewJobs(pool), Rehearser: rehearser.New(engine, id, 1<<30), Log: slog.New(slog.DiscardHandler), ID: id,
 			Poll: 50 * time.Millisecond, Lease: 10 * time.Second, Limit: 5 * time.Minute,
 			Now: time.Now, NewID: func() string { return uuid.Must(uuid.NewV7()).String() },
 		}.Run(ctx)
