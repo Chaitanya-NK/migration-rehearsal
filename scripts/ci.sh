@@ -30,8 +30,9 @@ version() {
 go_tests() { # name, then arguments for go test
   local name="$1"
   shift
+  # Go stops everything after 10 minutes, and a laptop with other work needs longer.
   go run gotest.tools/gotestsum@v1.13.0 --format testname --junitfile "reports/$name.xml" \
-    --jsonfile "reports/$name.json" -- -race -count=1 "$@"
+    --jsonfile "reports/$name.json" -- -race -count=1 -timeout 30m "$@"
 }
 
 # real_rehearsals gives a few failed tests a second chance. They measure how long a lock

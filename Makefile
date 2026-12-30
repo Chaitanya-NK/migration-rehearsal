@@ -113,7 +113,7 @@ test: test-go ## Run all tests
 	pnpm test
 
 test-go: ## Run the Go tests (set TEST_DATABASE_URL to include the database)
-	go test -race -count=1 ./...
+	go test -race -count=1 -timeout 30m ./...
 
 build: build-go ## Build everything
 	pnpm build
