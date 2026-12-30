@@ -43,7 +43,7 @@ variable "alert_email" {
 }
 
 variable "monthly_budget" {
-  description = "In US dollars, for the whole account. It only sends emails, and stops nothing."
+  description = "In US dollars, for the whole account (this server and Tracklane's, about $33). It only sends emails, and stops nothing."
   type        = number
-  default     = 15
+  default     = 35
 }
