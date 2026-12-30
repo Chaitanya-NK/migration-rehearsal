@@ -318,11 +318,17 @@ type Growth struct {
 	MigrationMs           float64 `json:"migrationMs"`
 	MigrationMsPerMillion float64 `json:"migrationMsPerMillion"`
 
+	// RealRows In production. Missing if nobody told us.
+	RealRows *int64 `json:"realRows,omitempty"`
+
 	// Rows The size that the report is about
 	Rows int64 `json:"rows"`
 
 	// SmallerRows The size of the other run
 	SmallerRows int64 `json:"smallerRows"`
+
+	// Table The table whose rows these are. Missing if all tables have the same number.
+	Table *string `json:"table,omitempty"`
 }
 
 // Hint defines model for Hint.
@@ -643,7 +649,7 @@ type RehearsalSettings struct {
 	// RiskyMs A migration that makes others wait for this many milliseconds is risky. At least 10.
 	RiskyMs *int `json:"riskyMs,omitempty"`
 
-	// Rows Rows in each table
+	// Rows Rows in each table. With tableSizes, the most in any table.
 	Rows *int64 `json:"rows,omitempty"`
 
 	// Safer If the migration is not safe, write a safer version and rehearse that too
@@ -652,6 +658,10 @@ type RehearsalSettings struct {
 	// SlowQuerySeconds How long somebody else runs a slow query on every table when the migration starts. At most 25. A statement
 	// that waits for it makes everyone else wait too. 0 means that there is no such query.
 	SlowQuerySeconds *int `json:"slowQuerySeconds,omitempty"`
+
+	// TableSizes The rows of each table in production, by name, or schema.name outside of public. A table that is not here gets
+	// 100 rows. An empty object gives every table the same number of rows.
+	TableSizes *map[string]int64 `json:"tableSizes,omitempty"`
 
 	// TrafficRate Requests per second
 	TrafficRate *int `json:"trafficRate,omitempty"`
@@ -837,7 +847,10 @@ type SystemStatus struct {
 // TableReport defines model for TableReport.
 type TableReport struct {
 	Name string `json:"name"`
-	Rows int64  `json:"rows"`
+
+	// RealRows In production. Missing if nobody told us.
+	RealRows *int64 `json:"realRows,omitempty"`
+	Rows     int64  `json:"rows"`
 }
 
 // Team defines model for Team.

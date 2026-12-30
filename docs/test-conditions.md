@@ -2,6 +2,25 @@
 
 A rehearsal is only as good as its conditions. A project keeps them, and every rehearsal can change them.
 
+## Your real table sizes
+
+Normally, every table gets the same number of rows. In production, `orders` may have 48 million rows, and `countries` 249. That decides which migration is dangerous.
+
+1. Choose **Use my real table sizes**, and copy the [query](../web/apps/console/src/lib/table-sizes.sql).
+2. Run it in production. It reads only the estimates that PostgreSQL keeps anyway, so it takes a moment and reads none of your rows.
+3. Paste the result, and choose **Use these sizes**. In the settings of a project, it then counts for every rehearsal, also for pull requests.
+
+- A table gets its real size, up to **Most rows in a table**. That can be 5 million.
+- For a larger one, the report estimates the time with all your rows. Keep **Repeat at two table sizes** on for that.
+- A table that is not in the result is new or empty, so it gets 100 rows.
+
+In the terminal, save the result to a file:
+
+```bash
+psql -At "$DATABASE_URL" -f web/apps/console/src/lib/table-sizes.sql > sizes.json
+go run ./cmd/rehearse run --schema schema.sql --sizes sizes.json --rows 1000000 migration.sql
+```
+
 ## A slow query at the same time
 
 A change that takes a few milliseconds can still stop a site:

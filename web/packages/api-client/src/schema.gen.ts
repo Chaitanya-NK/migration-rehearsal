@@ -912,10 +912,17 @@ export interface components {
             postgresVersion: number;
             /**
              * Format: int64
-             * @description Rows in each table
+             * @description Rows in each table. With tableSizes, the most in any table.
              * @default 100000
              */
             rows: number;
+            /**
+             * @description The rows of each table in production, by name, or schema.name outside of public. A table that is not here gets
+             *     100 rows. An empty object gives every table the same number of rows.
+             */
+            tableSizes?: {
+                [key: string]: number;
+            };
             /**
              * @description Requests per second
              * @default 200
@@ -1060,6 +1067,8 @@ export interface components {
         };
         /** @description How the times grow with the table. Missing without settings.twoSizes. */
         Growth: {
+            /** @description The table whose rows these are. Missing if all tables have the same number. */
+            table?: string;
             /**
              * Format: int64
              * @description The size of the other run
@@ -1070,6 +1079,11 @@ export interface components {
              * @description The size that the report is about
              */
             rows: number;
+            /**
+             * Format: int64
+             * @description In production. Missing if nobody told us.
+             */
+            realRows?: number;
             /**
              * Format: double
              * @description The longest time in which others could not write
@@ -1186,6 +1200,11 @@ export interface components {
             name: string;
             /** Format: int64 */
             rows: number;
+            /**
+             * Format: int64
+             * @description In production. Missing if nobody told us.
+             */
+            realRows?: number;
         };
         RehearsalPage: {
             items: components["schemas"]["RehearsalSummary"][];

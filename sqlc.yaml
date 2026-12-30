@@ -10,6 +10,8 @@ sql:
         sql_package: pgx/v5
         emit_interface: false
         overrides:
+          - column: "*.table_sizes"
+            go_type: { import: github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal, type: TableSizes }
           - db_type: timestamptz
             go_type: time.Time
           - db_type: timestamptz

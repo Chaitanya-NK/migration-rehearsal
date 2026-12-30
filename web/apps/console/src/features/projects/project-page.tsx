@@ -22,7 +22,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { api } from "@/lib/api";
 import { Card } from "@/lib/card";
-import { ConditionFields, LimitFields, toConditions } from "@/lib/conditions";
+import { ConditionFields, LimitFields, sameConditions, toConditions } from "@/lib/conditions";
 import { ago, count, duration, exactTime } from "@/lib/format";
 import { Page } from "@/lib/page";
 import { SqlDropzone } from "@/lib/sql-dropzone";
@@ -237,9 +237,7 @@ function SettingsForm({ project }: { project: Project }) {
     },
   });
   const saved = toConditions(project.settings);
-  const changed =
-    name !== project.name ||
-    (Object.keys(saved) as (keyof typeof saved)[]).some((key) => saved[key] !== conditions[key]);
+  const changed = name !== project.name || !sameConditions(saved, conditions);
   const viewer = useMe().data?.role === "viewer";
   return (
     <form

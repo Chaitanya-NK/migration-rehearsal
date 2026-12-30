@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -23,6 +24,7 @@ func rehearse(ctx context.Context, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("run", flag.ContinueOnError)
 	schemaFile := flags.String("schema", "", "SQL file with the schema before the migration (required)")
 	rows := flags.Int64("rows", 100_000, "rows to create in each table")
+	sizesFile := flags.String("sizes", "", "JSON file with the rows of each table in production; --rows is then the most in any table")
 	rate := flags.Int("traffic", 200, "requests per second to send")
 	safer := flags.Bool("safer", false, "if the migration is risky, write a safer version and rehearse that too")
 	one := flags.Bool("one-transaction", false, "run the whole file in one transaction, as many tools do")
@@ -55,8 +57,19 @@ func rehearse(ctx context.Context, args []string, out io.Writer) error {
 		return fmt.Errorf("read the schema: %w", err)
 	}
 
+	sizes := map[string]int64{}
+	if *sizesFile != "" {
+		text, err := os.ReadFile(*sizesFile)
+		if err != nil {
+			return fmt.Errorf("read the sizes: %w", err)
+		}
+		if err := json.Unmarshal(text, &sizes); err != nil {
+			return fmt.Errorf("read %s: %w", *sizesFile, err)
+		}
+	}
+
 	in := pipeline.Input{
-		Schema: string(schema), Migration: string(file), Rows: *rows, TrafficRate: *rate, OneTransaction: *one, Limits: limits, SlowQuery: *slow,
+		Schema: string(schema), Migration: string(file), Rows: *rows, Sizes: sizes, TrafficRate: *rate, OneTransaction: *one, Limits: limits, SlowQuery: *slow,
 		On: func(e pipeline.Event) {
 			if e.Text != "" {
 				_, _ = fmt.Fprintln(out, "  "+e.Text)

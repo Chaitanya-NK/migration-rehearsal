@@ -4,6 +4,7 @@ package rehearsal
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -25,7 +26,7 @@ const (
 // Settings describe the sandbox and the traffic.
 type Settings struct {
 	PostgresVersion int
-	Rows            int64 // in each table
+	Rows            int64 // in each table; with TableSizes, the most in any table
 	TrafficRate     int   // requests per second
 	OneTransaction  bool
 	Safer           bool // rehearse a safer version too, if this one is not safe
@@ -36,6 +37,33 @@ type Settings struct {
 	// SlowQuerySeconds is how long somebody else runs a slow query on every table when
 	// the migration starts. 0 means that nobody does.
 	SlowQuerySeconds int
+	// TableSizes is empty if every table gets the same number of rows.
+	TableSizes TableSizes
+}
+
+// TableSizes are the rows of each table in production, by name. A table outside the
+// public schema is called schema.table.
+type TableSizes map[string]int64
+
+// OrEmpty never returns nil, which would be null in JSON.
+func (s TableSizes) OrEmpty() TableSizes {
+	if s == nil {
+		return TableSizes{}
+	}
+	return s
+}
+
+func (s TableSizes) validate(errs *problems) {
+	errs.check(len(s) <= maxTables, "Send the sizes of at most %d tables.", maxTables)
+	for name, rows := range s {
+		// Two names of at most 63 bytes, and a point.
+		good := name != "" && len(name) <= 127 && !strings.Contains(name, "\x00")
+		errs.check(good, "The table sizes contain a name that PostgreSQL does not allow: %.150q.", name)
+		errs.check(rows >= 0, "The table %q cannot have fewer than 0 rows.", name)
+		if !good || rows < 0 {
+			return // one example is enough
+		}
+	}
 }
 
 // MaxSlowQuery is shorter than the time after which a waiting request fails.
@@ -52,6 +80,12 @@ type Spec struct {
 	SchemaSQL    string // the schema before the migration
 	MigrationSQL string
 	Settings     Settings
+}
+
+// Same reports whether both ask for exactly the same thing.
+func (s Spec) Same(other Spec) bool {
+	s.Settings.TableSizes, other.Settings.TableSizes = s.Settings.TableSizes.OrEmpty(), other.Settings.TableSizes.OrEmpty()
+	return reflect.DeepEqual(s, other)
 }
 
 // Rehearsal is one request, and what became of it.
@@ -130,6 +164,7 @@ const (
 	maxSchema    = 20 << 20
 	maxMigration = 1 << 20
 	maxRows      = 5_000_000
+	maxTables    = 5000
 	maxTraffic   = 1000
 	minLimitMs   = 10 // less is only noise
 	maxLimitMs   = 600_000
@@ -167,6 +202,7 @@ func (s Settings) Validate() error {
 	errs.check(s.TrafficRate >= 1 && s.TrafficRate <= maxTraffic, "Choose between 1 and %d requests per second.", maxTraffic)
 	errs.check(s.RiskyMs >= minLimitMs && s.DangerousMs <= maxLimitMs, "Choose limits between %d and %d milliseconds.", minLimitMs, maxLimitMs)
 	errs.check(s.SlowQuerySeconds >= 0 && s.SlowQuerySeconds <= int(MaxSlowQuery.Seconds()), "The slow query can take at most %.0f seconds.", MaxSlowQuery.Seconds())
+	s.TableSizes.validate(&errs)
 	errs.check(s.RiskyMs <= s.DangerousMs, "The limit for Dangerous cannot be below the one for Risky.")
 	return errors.Join(errs...)
 }

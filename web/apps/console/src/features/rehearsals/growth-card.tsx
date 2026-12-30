@@ -3,23 +3,33 @@ import type { Growth } from "@rehearsal/api-client";
 import { SegmentedControl, StatCard } from "@rehearsal/ui";
 import { Card } from "@/lib/card";
 import { count, duration } from "@/lib/format";
-import { estimate, roughly, sizeName, sizes } from "./growth";
+import { estimate, roughly, sizeChoices } from "./growth";
 
 type GrowthCardProps = { versions: { title?: string; growth: Growth }[] };
 
 /** What the measured times mean for a table as large as the real one. */
 export function GrowthCard({ versions }: GrowthCardProps) {
-  const { rows, smallerRows } = versions[0]!.growth;
-  const larger = sizes.filter((n) => n > rows);
-  const [size, setSize] = useState(String(larger[1] ?? larger[0]));
+  const first = versions[0]!.growth;
+  const { table, rows, smallerRows, realRows = 0 } = first;
+  const choices = sizeChoices(first);
+  // Start with the real size. If nobody told us, most people come because it is large.
+  const [size, setSize] = useState(
+    (realRows > rows ? choices[0] : (choices[1] ?? choices[0]))!.value,
+  );
   return (
     <Card
-      title="On your real table"
+      title={
+        !table
+          ? "On your real table"
+          : realRows > rows
+            ? `With all your rows in ${table}`
+            : `When ${table} grows`
+      }
       description={`An estimate from two runs, with ${count(smallerRows)} and ${count(rows)} rows.`}
       aside={
         <SegmentedControl
           aria-label="Rows in your real table"
-          options={larger.map((n) => ({ value: String(n), label: sizeName(n) }))}
+          options={choices}
           defaultValue={size}
           value={size}
           onValueChange={setSize}

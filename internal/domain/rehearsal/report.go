@@ -29,9 +29,11 @@ type Report struct {
 
 // Growth says how the times grow with the table.
 type Growth struct {
-	SmallerRows           int64   `json:"smallerRows"` // the size of the other run
-	Rows                  int64   `json:"rows"`        // the size that this report is about
-	BlockedMs             float64 `json:"blockedMs"`   // the longest time in which others could not write
+	Table                 string  `json:"table,omitempty"`    // whose rows these are; missing if all tables have the same number
+	SmallerRows           int64   `json:"smallerRows"`        // the size of the other run
+	Rows                  int64   `json:"rows"`               // the size that this report is about
+	RealRows              int64   `json:"realRows,omitempty"` // in production
+	BlockedMs             float64 `json:"blockedMs"`          // the longest time in which others could not write
 	MigrationMs           float64 `json:"migrationMs"`
 	BlockedMsPerMillion   float64 `json:"blockedMsPerMillion"` // for a million more rows; 0 if it stays the same
 	MigrationMsPerMillion float64 `json:"migrationMsPerMillion"`
@@ -117,6 +119,8 @@ type Trouble struct {
 type TableReport struct {
 	Name string `json:"name"`
 	Rows int64  `json:"rows"`
+	// RealRows is how many it has in production. It is missing if nobody told us.
+	RealRows int64 `json:"realRows,omitempty"`
 }
 
 // UnusableError means that this schema or migration cannot be rehearsed. The

@@ -1,6 +1,8 @@
 package integration
 
 import (
+	"encoding/json"
+	"maps"
 	"os"
 	"strings"
 	"testing"
@@ -108,6 +110,46 @@ func TestSeedAwkwardSchema(t *testing.T) {
 	next := queryText(t, conn, "SELECT nextval('billing.invoices_id_seq')::text")
 	if next != "5001" {
 		t.Errorf("the next invoice is %s, want 5001", next)
+	}
+}
+
+// The query for production must give names that we understand.
+func TestSeedRealSizes(t *testing.T) {
+	const schema = `
+CREATE SCHEMA billing;
+CREATE TABLE countries (id int PRIMARY KEY);
+CREATE TABLE billing."Orders" (id int PRIMARY KEY, country_id int NOT NULL REFERENCES countries);
+CREATE TABLE events (id int, day date) PARTITION BY RANGE (day);
+CREATE TABLE events_old PARTITION OF events FOR VALUES FROM (MINVALUE) TO ('2020-01-01');
+CREATE TABLE events_new PARTITION OF events FOR VALUES FROM ('2020-01-01') TO (MAXVALUE);
+CREATE TABLE fresh (id int);`
+	query, err := os.ReadFile("../../web/apps/console/src/lib/table-sizes.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, _ := seedSandbox(t, schema, seed.Options{Tables: map[string]int64{"countries": 7, `billing.Orders`: 9000, "events": 3000}})
+	exec(t, conn, "ANALYZE")
+	sizes := map[string]int64{}
+	if err := json.Unmarshal([]byte(queryText(t, conn, strings.Replace(strings.TrimSuffix(strings.TrimSpace(string(query)), ";"), "json_object_agg(name, rows)", "json_object_agg(name, rows)::text", 1))), &sizes); err != nil {
+		t.Fatal(err)
+	}
+	if want := (map[string]int64{"countries": 7, "billing.Orders": 9000, "events": 3000}); !maps.Equal(sizes, want) {
+		t.Fatalf("the query found %v, want %v", sizes, want)
+	}
+
+	sizes["forgotten"] = 5
+	for shrink, want := range map[int64]map[string]int64{
+		0: {"countries": 100, "billing.Orders": 5000, "events": 3000, "fresh": 100}, // 5000 is the most
+		5: {"countries": 100, "billing.Orders": 1000, "events": 600, "fresh": 100},
+	} {
+		_, results := seedSandbox(t, schema, seed.Options{Rows: 5000, Sizes: sizes, Shrink: shrink})
+		got := map[string]int64{}
+		for _, r := range results {
+			got[r.Table] = r.Rows
+		}
+		if !maps.Equal(got, want) {
+			t.Errorf("divided by %d, got %v, want %v", shrink, got, want)
+		}
 	}
 }
 

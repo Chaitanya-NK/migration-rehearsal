@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { estimate, roughly, sizeName } from "./growth";
+import { estimate, roughly, sizeChoices, sizeName } from "./growth";
 
 const growth = {
   smallerRows: 20_000,
@@ -24,4 +24,11 @@ test.each([
 
 test("names sizes", () => {
   expect([1e6, 1e8, 1e9].map(sizeName)).toEqual(["1M", "100M", "1B"]);
+});
+
+test("offers the real size first", () => {
+  const labels = (realRows?: number) => sizeChoices({ ...growth, realRows }).map((c) => c.label);
+  expect(labels()).toEqual(["1M", "10M", "100M", "1B"]);
+  expect(labels(48_201_330)).toEqual(["48.2M", "100M", "1B"]);
+  expect(labels(50_000)).toEqual(["1M", "10M", "100M", "1B"]);
 });

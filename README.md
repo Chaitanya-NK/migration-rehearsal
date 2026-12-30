@@ -12,7 +12,7 @@ A migration can be correct and still take your site down: while it changes a tab
 
 - **Measures instead of guessing.** It fills the tables with up to 5 million generated rows, sends reads and writes, and watches every lock.
 - **Finds the wait that nobody expects.** Even a change of a few milliseconds stops everyone if [a slow query](docs/test-conditions.md) is in its way.
-- **Never needs your data.** You give it a schema. It makes up the rows.
+- **Never needs your data.** You give it a schema, and [the sizes of your tables](docs/test-conditions.md) if you like. It makes up the rows.
 - **Writes safer migrations.** For example, it changes rows in small groups, and builds indexes without stopping writes. Then it rehearses its own version, and shows both side by side.
 - **Checks pull requests.** It finds new migrations in a GitHub repository, rehearses them, and shows the verdict next to your other checks.
 - **Works for a team.** Projects, roles, invitations, emails, API tokens and an audit log are included.

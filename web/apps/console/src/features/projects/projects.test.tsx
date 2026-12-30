@@ -13,6 +13,7 @@ const settings = {
   safer: true,
   twoSizes: false,
   slowQuerySeconds: 0,
+  tableSizes: {},
   riskyMs: 200,
   dangerousMs: 1_000,
 };

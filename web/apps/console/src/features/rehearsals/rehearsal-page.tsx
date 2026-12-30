@@ -22,6 +22,7 @@ import { stageBadge } from "./live";
 import { NoReport, ReportView } from "./report-view";
 import { RunView } from "./run-view";
 import { isActive, StatusBadge } from "@/lib/status-badge";
+import { hasSizes } from "@/lib/table-sizes";
 import { ForMembers } from "@/lib/use-me";
 import { useLiveEvents } from "./use-live-events";
 import { useReport } from "./use-report";
@@ -175,6 +176,11 @@ function Ending({ rehearsal, onOpenReport }: { rehearsal: Rehearsal; onOpenRepor
   );
 }
 
+const rowsText = ({ rows = 0, tableSizes }: Rehearsal["settings"]) =>
+  hasSizes(tableSizes)
+    ? `real table sizes up to ${count(rows)} rows`
+    : `${count(rows)} rows in each table`;
+
 type FrameProps = {
   rehearsal: Rehearsal;
   badge: ReactNode;
@@ -213,7 +219,7 @@ function Frame({ rehearsal, badge, action, children }: FrameProps) {
             </a>
           ) : null}
           <span title={exactTime(createdAt)}>
-            {`PostgreSQL ${settings.postgresVersion}, ${count(settings.rows ?? 0)} rows in each table, ${ago(createdAt)}`}
+            {`PostgreSQL ${settings.postgresVersion}, ${rowsText(settings)}, ${ago(createdAt)}`}
           </span>
         </span>
       }

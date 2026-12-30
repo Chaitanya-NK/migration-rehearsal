@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/seed"
 )
 
 func TestGrowth(t *testing.T) {
@@ -27,6 +28,24 @@ func TestGrowth(t *testing.T) {
 		got := Compare(c.small, 20_000, c.large, 100_000)
 		if got.BlockedPerMillion != c.blocked || got.TookPerMillion != c.longer || got.Took != c.large.Took {
 			t.Errorf("%s: got %+v", name, got)
+		}
+	}
+}
+
+func TestMainTable(t *testing.T) {
+	tables := []seed.Result{{Table: "huge", Rows: 900}, {Table: "busy", Rows: 50}, {Table: "locked", Rows: 10}}
+	busy, locked := []runner.Work{{Table: "busy", Read: 40, Changed: 10}}, []runner.Lock{{Table: "locked", For: time.Second}}
+	cases := map[string]struct {
+		steps []runner.Step
+		want  string
+	}{
+		"the most work":    {[]runner.Step{{Work: busy, Locks: locked}}, "busy"},
+		"the longest lock": {[]runner.Step{{Locks: locked}}, "locked"},
+		"nothing":          {nil, "huge"},
+	}
+	for name, c := range cases {
+		if got := MainTable(Outcome{Tables: tables, Migration: runner.Result{Steps: c.steps}}); got.Table != c.want {
+			t.Errorf("%s: got %s, want %s", name, got.Table, c.want)
 		}
 	}
 }
