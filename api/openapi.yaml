@@ -1058,7 +1058,13 @@ components:
       description: Anything left out gets its default value
       properties:
         postgresVersion: { type: integer, description: "14 to 17", default: 17 }
-        rows: { type: integer, format: int64, description: Rows in each table, default: 100000 }
+        rows: { type: integer, format: int64, description: "Rows in each table. With tableSizes, the most in any table.", default: 100000 }
+        tableSizes:
+          type: object
+          description: |
+            The rows of each table in production, by name, or schema.name outside of public. A table that is not here gets
+            100 rows. An empty object gives every table the same number of rows.
+          additionalProperties: { type: integer, format: int64 }
         trafficRate: { type: integer, description: Requests per second, default: 200 }
         oneTransaction:
           type: boolean
@@ -1205,8 +1211,10 @@ components:
       description: How the times grow with the table. Missing without settings.twoSizes.
       required: [smallerRows, rows, blockedMs, migrationMs, blockedMsPerMillion, migrationMsPerMillion]
       properties:
+        table: { type: string, description: The table whose rows these are. Missing if all tables have the same number. }
         smallerRows: { type: integer, format: int64, description: The size of the other run }
         rows: { type: integer, format: int64, description: The size that the report is about }
+        realRows: { type: integer, format: int64, description: In production. Missing if nobody told us. }
         blockedMs: { type: number, format: double, description: The longest time in which others could not write }
         migrationMs: { type: number, format: double }
         blockedMsPerMillion: { type: number, format: double, description: For a million more rows. 0 if it stays the same. }
@@ -1304,6 +1312,7 @@ components:
       properties:
         name: { type: string }
         rows: { type: integer, format: int64 }
+        realRows: { type: integer, format: int64, description: In production. Missing if nobody told us. }
     RehearsalPage:
       type: object
       required: [items]

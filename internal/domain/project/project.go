@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"strings"
 	"time"
@@ -99,6 +100,7 @@ func (p Project) Changes(next Project) string {
 	note(a.Safer != b.Safer, "safer version %s", onOff(b.Safer))
 	note(a.TwoSizes != b.TwoSizes, "two sizes %s", onOff(b.TwoSizes))
 	note(a.SlowQuerySeconds != b.SlowQuerySeconds, "slow query of %d s", b.SlowQuerySeconds)
+	note(!maps.Equal(a.TableSizes, b.TableSizes), "sizes of %d tables", len(b.TableSizes))
 	return strings.Join(out, ", ")
 }
 

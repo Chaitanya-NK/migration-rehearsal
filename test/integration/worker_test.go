@@ -301,6 +301,13 @@ func TestRehearsalFromStartToFinish(t *testing.T) {
 		return res.JSON201.Id
 	}
 	good := create(string(schema), "CREATE INDEX orders_status_idx ON orders (status)")
+	sized, err := client.CreateRehearsalWithResponse(t.Context(), apiclient.NewRehearsal{
+		Name: "sized", SchemaSql: ptr(string(schema)), MigrationSql: "CREATE INDEX a ON orders (status)",
+		Settings: &apiclient.RehearsalSettings{Rows: &rows, TwoSizes: &twoSizes, Safer: ptr(false), TableSizes: &map[string]int64{"orders": 40_000_000, "customers": 900}},
+	})
+	if err != nil || sized.JSON201 == nil {
+		t.Fatalf("create: %v, %s", err, sized.Body)
+	}
 	// It holds its lock for longer than the usual limit, but not longer than this one.
 	res, err := client.CreateRehearsalWithResponse(t.Context(), apiclient.NewRehearsal{
 		Name: "patient", SchemaSql: ptr(string(schema)), MigrationSql: "ALTER TABLE orders ADD COLUMN x int; SELECT pg_sleep(1.2);",
@@ -347,6 +354,20 @@ func TestRehearsalFromStartToFinish(t *testing.T) {
 		t.Errorf("growth = %+v", g)
 	}
 
+	wait(sized.JSON201.Id)
+	own, err := client.GetReportWithResponse(t.Context(), sized.JSON201.Id)
+	if err != nil || own.JSON200 == nil {
+		t.Fatalf("report: %v, %s", err, own.Body)
+	}
+	if g := own.JSON200.Growth; g == nil || g.Table == nil || *g.Table != "orders" || g.SmallerRows != 2000 || g.Rows != rows || g.RealRows == nil || *g.RealRows != 40_000_000 {
+		t.Errorf("growth with real sizes = %+v", g)
+	}
+	for _, table := range own.JSON200.Tables {
+		if want := map[string]int64{"orders": rows, "customers": 900, "products": 100}[table.Name]; want > 0 && table.Rows != want {
+			t.Errorf("%s has %d rows, want %d", table.Name, table.Rows, want)
+		}
+	}
+
 	// The worker went on with a safer version, which is not in the list.
 	if report.Safer == nil || !strings.Contains(report.Safer.Sql, "CREATE INDEX CONCURRENTLY orders_status_idx ON orders (status);") {
 		t.Fatalf("safer = %+v", report.Safer)
@@ -361,7 +382,7 @@ func TestRehearsalFromStartToFinish(t *testing.T) {
 	if again, err := client.RehearseSaferWithResponse(t.Context(), good); err != nil || again.JSON200 == nil || again.JSON200.Id != *safer {
 		t.Errorf("asking for the safer version again: %s, %v", again.Body, err)
 	}
-	if list, err := client.ListRehearsalsWithResponse(t.Context(), nil); err != nil || len(list.JSON200.Items) != 3 {
+	if list, err := client.ListRehearsalsWithResponse(t.Context(), nil); err != nil || len(list.JSON200.Items) != 4 {
 		t.Errorf("the list = %s, %v; want only what the user asked for", list.Body, err)
 	}
 

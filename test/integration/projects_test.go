@@ -20,7 +20,10 @@ const oneTable = "CREATE TABLE a (n int);"
 func newProject(t *testing.T, client *apiclient.ClientWithResponses, name string) apiclient.Project {
 	t.Helper()
 	res, err := client.CreateProjectWithResponse(t.Context(), apiclient.NewProject{
-		Name: name, SchemaSql: oneTable, Settings: &apiclient.RehearsalSettings{Rows: ptr(int64(5000)), OneTransaction: ptr(true), RiskyMs: ptr(300)},
+		Name: name, SchemaSql: oneTable, Settings: &apiclient.RehearsalSettings{
+			Rows: ptr(int64(5000)), OneTransaction: ptr(true), RiskyMs: ptr(300),
+			SlowQuerySeconds: ptr(5), TableSizes: &map[string]int64{"a": 48_000_000},
+		},
 	})
 	if err != nil || res.JSON201 == nil {
 		t.Fatalf("create project: %v, %s", err, res.Body)
@@ -56,6 +59,9 @@ func TestProjectGivesSchemaAndSettings(t *testing.T) {
 	r := create(apiclient.NewRehearsal{Name: "r1", MigrationSql: "DROP TABLE b"})
 	if r.SchemaSql != strings.Replace(newer, "xyz", "abc", 1) || *r.Settings.Rows != 5000 || !*r.Settings.OneTransaction || *r.Settings.RiskyMs != 300 || *r.Settings.DangerousMs != 1000 || r.Project == nil || *r.Project != "storefront" {
 		t.Errorf("the project was not used: %+v", r)
+	}
+	if *r.Settings.SlowQuerySeconds != 5 || (*r.Settings.TableSizes)["a"] != 48_000_000 {
+		t.Errorf("the project did not give its conditions: %+v", r.Settings)
 	}
 	r = create(apiclient.NewRehearsal{
 		Name: "r2", MigrationSql: "DROP TABLE x", SchemaSql: ptr("CREATE TABLE x ()"), Settings: &apiclient.RehearsalSettings{Rows: ptr(int64(7))},

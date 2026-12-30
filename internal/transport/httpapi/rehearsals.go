@@ -173,6 +173,9 @@ func changeSettings(in *oas.RehearsalSettings) func(*rehearsal.Settings) {
 		set(&out.RiskyMs, in.RiskyMs)
 		set(&out.DangerousMs, in.DangerousMs)
 		set(&out.SlowQuerySeconds, in.SlowQuerySeconds)
+		if in.TableSizes != nil {
+			out.TableSizes = *in.TableSizes
+		}
 	}
 }
 
@@ -204,9 +207,10 @@ func toPullRequest(pr *rehearsal.PullRequest) *oas.PullRequest {
 }
 
 func toSettings(s rehearsal.Settings) oas.RehearsalSettings {
+	sizes := map[string]int64(s.TableSizes.OrEmpty())
 	return oas.RehearsalSettings{
 		PostgresVersion: &s.PostgresVersion, Rows: &s.Rows, TrafficRate: &s.TrafficRate,
 		OneTransaction: &s.OneTransaction, Safer: &s.Safer, TwoSizes: &s.TwoSizes,
-		RiskyMs: &s.RiskyMs, DangerousMs: &s.DangerousMs, SlowQuerySeconds: &s.SlowQuerySeconds,
+		RiskyMs: &s.RiskyMs, DangerousMs: &s.DangerousMs, SlowQuerySeconds: &s.SlowQuerySeconds, TableSizes: &sizes,
 	}
 }

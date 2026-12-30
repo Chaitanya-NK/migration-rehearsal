@@ -7,6 +7,7 @@ package dbgen
 import (
 	"time"
 
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
 	"github.com/google/uuid"
 )
 
@@ -104,6 +105,7 @@ type Project struct {
 	RiskyMs          int32
 	DangerousMs      int32
 	SlowQuerySeconds int32
+	TableSizes       rehearsal.TableSizes
 }
 
 // Where the migrations of a project are. A worker looks there for pull requests.
@@ -192,6 +194,8 @@ type Rehearsal struct {
 	DangerousMs int32
 	// How long somebody else runs a slow query when the migration starts. 0 means that nobody does.
 	SlowQuerySeconds int32
+	// The rows of each table in production, by name. If it is not empty, table_rows is only the most that we create.
+	TableSizes rehearsal.TableSizes
 }
 
 // What happened during the latest attempt at a rehearsal, in order.

@@ -195,7 +195,13 @@ function Conditions({ rehearsal, report }: { rehearsal: Rehearsal; report: Repor
         labelWidth={120}
         items={[
           { label: "PostgreSQL", value: settings.postgresVersion },
-          ...report.tables.map((t) => ({ label: t.name, value: `${count(t.rows)} rows` })),
+          ...report.tables.map((t) => ({
+            label: t.name,
+            value:
+              t.realRows && t.realRows > t.rows
+                ? `${count(t.rows)} of ${count(t.realRows)} rows`
+                : `${count(t.rows)} rows`,
+          })),
           { label: "Traffic", value: `${count(settings.trafficRate ?? 0)} requests per second` },
           ...(settings.slowQuerySeconds
             ? [{ label: "Slow query", value: `${settings.slowQuerySeconds} s, on every table` }]

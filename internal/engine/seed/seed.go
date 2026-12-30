@@ -13,16 +13,21 @@ const batch = 100_000
 
 // Options say how much data to create.
 type Options struct {
-	Rows     int64            // for every table that Tables does not name
-	Tables   map[string]int64 // by name, or schema.name outside public
+	Rows   int64            // for every table that Tables does not name
+	Tables map[string]int64 // by name, or schema.name outside public
+	// Sizes are the rows in production, by the same names. If there are any, a table gets
+	// its real size, or Rows if that is less. Names that we do not know are fine.
+	Sizes    map[string]int64
+	Shrink   int64 // divide the rows of every table by this; 0 means 1
 	Progress func(table string, done, total int64)
 }
 
 // Result is the number of rows that a table received. It can be lower than
 // requested, when a unique key does not have enough different values.
 type Result struct {
-	Table string
-	Rows  int64
+	Table  string
+	Rows   int64
+	Wanted int64
 }
 
 // Run fills every table. adminURL must belong to a superuser.
@@ -56,7 +61,7 @@ func Run(ctx context.Context, adminURL string, opts Options) ([]Result, error) {
 		if err := fill(ctx, conn, t, p.rows[t], opts.Progress); err != nil {
 			return nil, fmt.Errorf("fill %s: %w", t.label(), explain(err))
 		}
-		results = append(results, Result{Table: t.label(), Rows: p.rows[t]})
+		results = append(results, Result{Table: t.label(), Rows: p.rows[t], Wanted: opts.rowsFor(t)})
 	}
 
 	// Leave the database as settled as one that has been running for a while.
@@ -92,8 +97,16 @@ func (o Options) rowsFor(t *table) int64 {
 	if n, ok := o.Tables[t.label()]; ok {
 		return n
 	}
-	return o.Rows
+	n := o.Rows
+	if len(o.Sizes) > 0 {
+		// One that is not in the list is new, or was never counted. Without any rows, the
+		// tables that point at it would be empty too.
+		n = min(max(o.Sizes[t.label()], few), n)
+	}
+	return max(n/max(o.Shrink, 1), min(n, few))
 }
+
+const few = 100
 
 func fill(ctx context.Context, conn *pgx.Conn, t *table, total int64, progress func(string, int64, int64)) error {
 	sql := insert(t)

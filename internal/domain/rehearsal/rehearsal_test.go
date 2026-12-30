@@ -32,6 +32,10 @@ func TestValidate(t *testing.T) {
 		"tiny limit":       {func(s *rehearsal.Spec) { s.Settings.RiskyMs = 0 }, "between 10 and 600000 milliseconds"},
 		"mixed up limits":  {func(s *rehearsal.Spec) { s.Settings.RiskyMs = 1001 }, "cannot be below"},
 		"equal limits":     {func(s *rehearsal.Spec) { s.Settings.RiskyMs = 1000 }, ""},
+		"slow query":       {func(s *rehearsal.Spec) { s.Settings.SlowQuerySeconds = 26 }, "at most 25 seconds"},
+		"sizes":            {func(s *rehearsal.Spec) { s.Settings.TableSizes = rehearsal.TableSizes{"billing.a": 9e12} }, ""},
+		"negative size":    {func(s *rehearsal.Spec) { s.Settings.TableSizes = rehearsal.TableSizes{"a": -1} }, "fewer than 0 rows"},
+		"size of nothing":  {func(s *rehearsal.Spec) { s.Settings.TableSizes = rehearsal.TableSizes{"": 1} }, "a name that PostgreSQL does not allow"},
 		"two problems":     {func(s *rehearsal.Spec) { s.Name, s.SchemaSQL = "", "" }, "Give the rehearsal a name.\nThe schema is empty."},
 	}
 	for name, tc := range tests {
@@ -46,5 +50,17 @@ func TestValidate(t *testing.T) {
 				t.Fatalf("Validate() = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestSame(t *testing.T) {
+	a, b := valid(), valid()
+	b.Settings.TableSizes = rehearsal.TableSizes{}
+	if !a.Same(b) {
+		t.Error("no sizes and empty sizes should be the same")
+	}
+	b.Settings.TableSizes = rehearsal.TableSizes{"a": 1}
+	if a.Same(b) {
+		t.Error("different sizes should not be the same")
 	}
 }

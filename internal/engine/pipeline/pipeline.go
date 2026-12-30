@@ -4,6 +4,7 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,8 +22,10 @@ type Input struct {
 	AdminURL       string // a superuser, for our own work
 	MigratorURL    string // for the schema, the traffic and the migration
 	Schema         string
-	Migration      string // the whole file
-	Rows           int64
+	Migration      string           // the whole file
+	Rows           int64            // in each table; with Sizes, the most in any table
+	Sizes          map[string]int64 // the rows of each table in production; see seed.Options
+	Shrink         int64            // divide the rows of every table by this
 	TrafficRate    int
 	OneTransaction bool
 	Limits         verdict.Limits
@@ -103,7 +106,7 @@ func Run(ctx context.Context, in Input) (Outcome, error) {
 		return out, blame(err)
 	}
 	out.Tables, err = seed.Run(ctx, in.AdminURL, seed.Options{
-		Rows: in.Rows,
+		Rows: in.Rows, Sizes: in.Sizes, Shrink: in.Shrink,
 		Progress: func(table string, done, total int64) {
 			say("Filling %s: %d of %d rows.", table, done, total)
 		},
@@ -112,9 +115,13 @@ func Run(ctx context.Context, in Input) (Outcome, error) {
 		return out, blame(err)
 	}
 	for _, t := range out.Tables {
-		if t.Rows < in.Rows {
+		if t.Rows < t.Wanted {
 			say("%s has only %d rows, because its keys allow no more.", t.Table, t.Rows)
 		}
+	}
+
+	if unknown := missing(in.Sizes, out.Tables); len(unknown) > 0 {
+		say("The schema does not have %d of the tables that you gave us a size for, such as %s.", len(unknown), unknown[0])
 	}
 
 	opts := traffic.DefaultOptions()
@@ -173,6 +180,18 @@ func Run(ctx context.Context, in Input) (Outcome, error) {
 		}
 	}
 	return out, nil
+}
+
+// missing returns the names that no table has, in order.
+func missing(sizes map[string]int64, tables []seed.Result) []string {
+	var out []string
+	for name := range sizes {
+		if !slices.ContainsFunc(tables, func(t seed.Result) bool { return t.Table == name }) {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // every calls f again and again, until the function that it returns is called.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -112,7 +113,7 @@ func TestCreateRehearsal(t *testing.T) {
 	if got.ID != "id-001" || got.Name != "Add an index" || got.Status != rehearsal.Queued || got.OrgID != "o1" || got.CreatedBy != "u1" || !got.CreatedAt.Equal(now) {
 		t.Fatalf("Create() = %+v", got)
 	}
-	if found, err := uc.Get(t.Context(), owner, got.ID); err != nil || found != got {
+	if found, err := uc.Get(t.Context(), owner, got.ID); err != nil || !reflect.DeepEqual(found, got) {
 		t.Fatalf("Get() = %+v, %v; want what Create returned", found, err)
 	}
 

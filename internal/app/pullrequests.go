@@ -307,7 +307,7 @@ func (s PullRequests) start(ctx context.Context, p project.Project, pr pullreque
 		switch problem := s.problem(spec); {
 		case problem != "":
 			check.Problem = problem
-		case before != nil && before.Spec == spec && before.Status != rehearsal.Failed && before.Status != rehearsal.Cancelled:
+		case before != nil && before.Same(spec) && before.Status != rehearsal.Failed && before.Status != rehearsal.Cancelled:
 			check.RehearsalID, before = before.ID, nil // only something else has changed
 		default:
 			created = &rehearsal.Rehearsal{Spec: spec, ID: s.NewID(), OrgID: p.OrgID, ProjectID: p.ID, Status: rehearsal.Queued, CreatedAt: now}

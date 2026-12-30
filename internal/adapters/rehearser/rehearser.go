@@ -52,24 +52,27 @@ func (r Rehearser) Rehearse(ctx context.Context, spec rehearsal.Spec, on func(re
 	if _, err := runner.Split(spec.MigrationSQL); err != nil { // before we start a sandbox for nothing
 		return rehearsal.Report{}, &rehearsal.UnusableError{Text: "The migration cannot be read: " + err.Error()}
 	}
-	rows := spec.Settings.Rows
 	on(rehearsal.Event{
 		At: time.Now(), Stage: rehearsal.StageSandbox, Text: fmt.Sprintf("Starting PostgreSQL %d in a sandbox.", spec.Settings.PostgresVersion),
 	})
-	out, err := r.run(ctx, spec, rows, func(e pipeline.Event) { on(toEvent(e)) })
+	out, err := r.run(ctx, spec, 1, func(e pipeline.Event) { on(toEvent(e)) })
 	if err != nil {
 		return rehearsal.Report{}, err
 	}
-	report := toReport(out)
+	report := toReport(out, spec.Settings.TableSizes)
+	table, rows, sized := pipeline.MainTable(out), spec.Settings.Rows, len(spec.Settings.TableSizes) > 0
+	if sized {
+		rows = table.Rows
+	}
 	if !spec.Settings.TwoSizes || rows < enoughRows || out.Migration.Problem != "" {
 		return report, nil
 	}
 
-	fewer := rows / 5
+	fewer := rows / shrink
 	on(rehearsal.Event{
 		At: time.Now(), Stage: rehearsal.StageRecovery, Text: fmt.Sprintf("Running it again with %d rows, to see how the time grows.", fewer),
 	})
-	small, err := r.run(ctx, spec, fewer, func(pipeline.Event) {})
+	small, err := r.run(ctx, spec, shrink, func(pipeline.Event) {})
 	switch {
 	case ctx.Err() != nil:
 		return rehearsal.Report{}, err
@@ -81,15 +84,21 @@ func (r Rehearser) Rehearse(ctx context.Context, spec rehearsal.Spec, on func(re
 			SmallerRows: fewer, Rows: rows, BlockedMs: ms(growth.Blocked), MigrationMs: ms(growth.Took),
 			BlockedMsPerMillion: ms(growth.BlockedPerMillion), MigrationMsPerMillion: ms(growth.TookPerMillion),
 		}
+		if sized {
+			report.Growth.Table, report.Growth.RealRows = table.Table, spec.Settings.TableSizes[table.Table]
+		}
 	}
 	return report, nil
 }
 
+// shrink is how much smaller the tables of the second run are.
+const shrink = 5
+
 // enoughRows is the smallest table that tells us something about large ones.
 const enoughRows = 10_000
 
-// run does everything once, in a new sandbox.
-func (r Rehearser) run(ctx context.Context, spec rehearsal.Spec, rows int64, on func(pipeline.Event)) (_ pipeline.Outcome, err error) {
+// run does everything once, in a new sandbox. The tables are this many times smaller.
+func (r Rehearser) run(ctx context.Context, spec rehearsal.Spec, smaller int64, on func(pipeline.Event)) (_ pipeline.Outcome, err error) {
 	opts := docker.DefaultOptions()
 	opts.Owner = r.owner
 	opts.MemoryBytes = r.memory
@@ -102,7 +111,8 @@ func (r Rehearser) run(ctx context.Context, spec rehearsal.Spec, rows int64, on 
 
 	out, err := pipeline.Run(ctx, pipeline.Input{
 		AdminURL: box.AdminURL, MigratorURL: box.MigratorURL, Schema: spec.SchemaSQL, Migration: spec.MigrationSQL,
-		Rows: rows, TrafficRate: spec.Settings.TrafficRate, OneTransaction: spec.Settings.OneTransaction,
+		Rows: spec.Settings.Rows, Sizes: spec.Settings.TableSizes, Shrink: smaller,
+		TrafficRate: spec.Settings.TrafficRate, OneTransaction: spec.Settings.OneTransaction,
 		Limits: verdict.Limits{
 			Risky:     time.Duration(spec.Settings.RiskyMs) * time.Millisecond,
 			Dangerous: time.Duration(spec.Settings.DangerousMs) * time.Millisecond,
@@ -137,7 +147,7 @@ func toEvent(e pipeline.Event) rehearsal.Event {
 	return out
 }
 
-func toReport(out pipeline.Outcome) rehearsal.Report {
+func toReport(out pipeline.Outcome, sizes rehearsal.TableSizes) rehearsal.Report {
 	report := rehearsal.Report{
 		Verdict:    rehearsal.Verdict(strings.ToLower(out.Report.Level.String())),
 		Findings:   make([]rehearsal.Finding, 0, len(out.Report.Findings)),
@@ -160,7 +170,7 @@ func toReport(out pipeline.Outcome) rehearsal.Report {
 		})
 	}
 	for _, t := range out.Tables {
-		report.Tables = append(report.Tables, rehearsal.TableReport{Name: t.Table, Rows: t.Rows})
+		report.Tables = append(report.Tables, rehearsal.TableReport{Name: t.Table, Rows: t.Rows, RealRows: sizes[t.Table]})
 	}
 	report.Safer = toSafer(out.Safer)
 	report.SlowQueryMs = ms(out.Migration.SlowQuery)

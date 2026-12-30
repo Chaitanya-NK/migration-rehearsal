@@ -1,5 +1,7 @@
 import type { RehearsalSettings } from "@rehearsal/api-client";
 import { Field, NumberInput, SegmentedControl, Slider, Switch } from "@rehearsal/ui";
+import { hasSizes } from "./table-sizes";
+import { TableSizesField } from "./table-sizes-field";
 
 export type Conditions = Required<RehearsalSettings>;
 
@@ -14,7 +16,20 @@ export const usualConditions: Conditions = {
   riskyMs: 200,
   dangerousMs: 1_000,
   slowQuerySeconds: 0,
+  tableSizes: {},
 };
+
+/** Whether two forms hold the same. */
+export function sameConditions(a: Conditions, b: Conditions): boolean {
+  const { tableSizes: x, ...others } = a;
+  const { tableSizes: y } = b;
+  const names = Object.keys(x);
+  return (
+    (Object.keys(others) as (keyof typeof others)[]).every((key) => a[key] === b[key]) &&
+    names.length === Object.keys(y).length &&
+    names.every((name) => x[name] === y[name])
+  );
+}
 
 export const toConditions = (settings?: RehearsalSettings): Conditions => ({
   ...usualConditions,
@@ -41,6 +56,7 @@ export function ConditionFields({ value, onChange }: ConditionFieldsProps) {
     ? rowChoices
     : [{ value: rows, label: value.rows.toLocaleString("en") }, ...rowChoices];
 
+  const sized = hasSizes(value.tableSizes);
   const slow = String(value.slowQuerySeconds);
   const slowOptions = slowChoices.some((c) => c.value === slow)
     ? slowChoices
@@ -57,15 +73,29 @@ export function ConditionFields({ value, onChange }: ConditionFieldsProps) {
           onValueChange={(version) => change({ postgresVersion: Number(version) })}
         />
       </Field>
-      <Field label="Rows in each table" hint="Closer to production gives better timings.">
+      <Field
+        label={sized ? "Most rows in a table" : "Rows in each table"}
+        hint={
+          sized
+            ? "Smaller tables get their real size. We estimate the time for larger ones."
+            : "Closer to production gives better timings."
+        }
+      >
         <SegmentedControl
-          aria-label="Rows in each table"
+          aria-label={sized ? "Most rows in a table" : "Rows in each table"}
           options={rowOptions}
           defaultValue="100000"
           value={rows}
           onValueChange={(next) => change({ rows: Number(next) })}
         />
       </Field>
+      <TableSizesField
+        value={value.tableSizes}
+        onChange={(tableSizes) =>
+          // Without the second size, there is no estimate for the real one.
+          change(hasSizes(tableSizes) ? { tableSizes, twoSizes: true } : { tableSizes })
+        }
+      />
       <Field label="Requests per second" hint="Half of them read, and half of them write.">
         <Slider
           aria-label="Requests per second"
