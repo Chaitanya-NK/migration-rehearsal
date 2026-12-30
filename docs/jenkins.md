@@ -22,6 +22,14 @@ If a new version does not work, **Production** puts the version before back by i
 
 Each one is a command of `scripts/ci.sh`, so you can run it without Jenkins too: `scripts/ci.sh go`. To change the list, change `Jenkinsfile`.
 
+## Releases
+
+Production's stages are **Choose the version → Check and build → Approve → Publish → Deploy → Smoke test → Release**. A release is a tag `vX.Y.Z`, the images `ghcr.io/chaitanya-nk/migration-rehearsal/<service>:vX.Y.Z`, and a GitHub Release with notes grouped from the commit subjects since the version before (`feat:` → Features, `fix:` → Fixes, `!` → Breaking changes).
+
+Each Go program knows which build it is: version, commit, the number of the Production run and when it was built. `/api/v1/system` reports them, and so does the System page of the console.
+
+The **Smoke test** stage (`scripts/smoke.sh`) checks the live site from outside. Each check shows in the **Tests** tab of the run: the exact version, commit and build; the database; response times; the console; sign-in; HTTPS and its certificate; and the security headers. If a check fails, the version before comes back and there is no GitHub Release.
+
 ## Every day
 
 In your copy of jenkins-shared-library:

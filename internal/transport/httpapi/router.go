@@ -96,11 +96,20 @@ func (s server) GetSystemStatus(ctx context.Context, _ oas.GetSystemStatusReques
 	out := oas.GetSystemStatus200JSONResponse{
 		State: oas.ComponentState(status.State()), Version: status.Version, CheckedAt: status.CheckedAt,
 		Components: make([]oas.SystemComponent, 0, len(status.Components)),
+		Commit:     optional(status.Commit), Build: optional(status.Build), BuiltAt: optional(status.BuiltAt),
 	}
 	for _, c := range status.Components {
 		out.Components = append(out.Components, toComponent(c))
 	}
 	return out, nil
+}
+
+// optional is nil for an empty value, so the JSON leaves it out.
+func optional(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 func toComponent(c system.Component) oas.SystemComponent {

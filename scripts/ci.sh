@@ -106,11 +106,21 @@ case "${1:-}" in
   integration) integration ;;
   images)
     version "${2:-}"
+    commit="${COMMIT:-$(git rev-parse HEAD)}"
+    built_at="${BUILT_AT:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
     for service in "${services[@]}"; do
       file=go.Dockerfile
       [ "$service" != console ] || file=console.Dockerfile
+      # The build's identity: Jenkins sets COMMIT, BUILT_AT and RELEASE_BUILD; elsewhere Git and
+      # the clock fill them in. The Go services report them at /api/v1/system.
       docker build --platform linux/arm64 --file "deploy/docker/$file" --tag "$prefix/$service:$2" \
-        --build-arg "SERVICE=$service" --build-arg "VERSION=$2" .
+        --build-arg "SERVICE=$service" --build-arg "VERSION=$2" \
+        --build-arg "COMMIT=$commit" --build-arg "BUILT_AT=$built_at" \
+        --build-arg "RELEASE_BUILD=${RELEASE_BUILD:-}" \
+        --label "org.opencontainers.image.source=https://github.com/Chaitanya-NK/migration-rehearsal" \
+        --label "org.opencontainers.image.version=$2" \
+        --label "org.opencontainers.image.revision=$commit" \
+        --label "org.opencontainers.image.created=$built_at" .
     done
     ;;
   scan)

@@ -44,6 +44,9 @@ type Component struct {
 // Status is the health of the whole service at one moment.
 type Status struct {
 	Version    string
+	Commit     string // empty outside a release build
+	Build      string
+	BuiltAt    string
 	CheckedAt  time.Time
 	Components []Component
 }

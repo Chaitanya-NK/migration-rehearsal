@@ -60,6 +60,29 @@ func TestSystemStatusIsAlways200(t *testing.T) {
 	}
 }
 
+func TestSystemStatusNamesTheBuild(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	status := app.SystemStatus{
+		Database: fakeDB{}, Heartbeats: fakeStore{}, Now: time.Now, Log: log, StaleAfter: time.Minute, Timeout: time.Second,
+		Version: "v0.2.0", Commit: "0123456789abcdef", Build: "7", BuiltAt: "2026-12-30T12:00:00Z",
+	}
+	rec := get(t, New(Deps{Log: log, Database: fakeDB{}, System: status}), "/api/v1/system")
+	var got oas.SystemStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Version != "v0.2.0" || got.Commit == nil || *got.Commit != "0123456789abcdef" ||
+		got.Build == nil || *got.Build != "7" || got.BuiltAt == nil || *got.BuiltAt != "2026-12-30T12:00:00Z" {
+		t.Fatalf("body %s; want the version, commit, build and build time", rec.Body.String())
+	}
+
+	// A local build has only a version, and the JSON leaves the rest out.
+	rec = get(t, newHandler(nil), "/api/v1/system")
+	if body := rec.Body.String(); strings.Contains(body, "commit") || strings.Contains(body, "builtAt") {
+		t.Fatalf("body %s; want no commit or build time outside a release build", body)
+	}
+}
+
 func TestProbes(t *testing.T) {
 	down := errors.New("connect to 10.0.0.5 failed")
 	if rec := get(t, newHandler(down), "/healthz"); rec.Code != http.StatusNoContent {

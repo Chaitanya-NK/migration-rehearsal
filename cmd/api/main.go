@@ -77,7 +77,8 @@ func run(ctx context.Context) error {
 		Database: pool,
 		System: app.SystemStatus{
 			Database: pool, Heartbeats: postgres.NewHeartbeats(pool), Now: time.Now, Log: log,
-			Version: buildinfo.Version, StaleAfter: cfg.WorkerStaleAfter, Timeout: 3 * time.Second,
+			Version: buildinfo.Version, Commit: buildinfo.Commit, Build: buildinfo.Build, BuiltAt: buildinfo.BuiltAt,
+			StaleAfter: cfg.WorkerStaleAfter, Timeout: 3 * time.Second,
 		},
 		Rehearsals: app.Rehearsals{
 			Store: postgres.NewRehearsals(pool), Now: time.Now, CheckSQL: checkSQL, FindHints: findHints,
