@@ -9,6 +9,13 @@ export type Trouble = Requests["troubles"][number];
 export const requestName = ({ kind, table }: Requests) =>
   kind === "read" ? `Reads from ${table}` : `Writes to ${table}`;
 
+/** The statement on one line. A block that tries again shows what it tries. */
+export function shortSql(sql: string): string {
+  const [, tried] = /^DO \$retry_*\$.*?LOOP\s+BEGIN\s+(.*?);\s+EXIT;/s.exec(sql) ?? [];
+  const line = (tried ?? sql).replace(/\s+/g, " ");
+  return tried ? `${line} (with retries)` : line;
+}
+
 /** The report in one sentence, and the reason in another. */
 export function toHeadline(report: Report): { title: string; text: string } {
   const [worst] = report.findings.filter((f) => f.level !== "note");

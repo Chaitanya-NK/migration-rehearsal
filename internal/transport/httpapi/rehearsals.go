@@ -172,6 +172,7 @@ func changeSettings(in *oas.RehearsalSettings) func(*rehearsal.Settings) {
 		set(&out.TwoSizes, in.TwoSizes)
 		set(&out.RiskyMs, in.RiskyMs)
 		set(&out.DangerousMs, in.DangerousMs)
+		set(&out.SlowQuerySeconds, in.SlowQuerySeconds)
 	}
 }
 
@@ -206,6 +207,6 @@ func toSettings(s rehearsal.Settings) oas.RehearsalSettings {
 	return oas.RehearsalSettings{
 		PostgresVersion: &s.PostgresVersion, Rows: &s.Rows, TrafficRate: &s.TrafficRate,
 		OneTransaction: &s.OneTransaction, Safer: &s.Safer, TwoSizes: &s.TwoSizes,
-		RiskyMs: &s.RiskyMs, DangerousMs: &s.DangerousMs,
+		RiskyMs: &s.RiskyMs, DangerousMs: &s.DangerousMs, SlowQuerySeconds: &s.SlowQuerySeconds,
 	}
 }

@@ -12,6 +12,7 @@ const settings = {
   oneTransaction: true,
   safer: true,
   twoSizes: false,
+  slowQuerySeconds: 0,
   riskyMs: 200,
   dangerousMs: 1_000,
 };

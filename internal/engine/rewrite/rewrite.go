@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	pg "github.com/sqlc-dev/oliphant"
 
@@ -30,7 +31,10 @@ type Note struct {
 
 // Safer looks for a safer way to do the same. The steps say what each statement
 // did in the rehearsal. The new version must not run in one transaction.
-func Safer(file string, steps []runner.Step, facts Facts) (Plan, error) {
+//
+// With a wait above zero, a statement that would stop others waits only that long
+// for its lock. Then it lets them go on, and tries again.
+func Safer(file string, steps []runner.Step, facts Facts, wait time.Duration) (Plan, error) {
 	statements, err := runner.Split(file)
 	if err != nil {
 		return Plan{}, fmt.Errorf("read the migration: %w", err)
@@ -47,13 +51,17 @@ func Safer(file string, steps []runner.Step, facts Facts) (Plan, error) {
 			return Plan{}, fmt.Errorf("line %d: expected one statement", s.Line)
 		}
 		r.current = current{Statement: s}
-		if i < len(did) {
+		if r.work = nil; i < len(did) {
 			r.work = did[i]
 		}
 		if pieces[i] = r.statement(tree.Stmts[0].Stmt); r.undo {
 			r.advise("This migration rolls back a part of itself, so it cannot be split into steps.")
 			return Plan{Advice: r.advice}, nil
 		}
+	}
+	if wait > 0 && slices.ContainsFunc(slices.Concat(pieces...), piece.canRetry) {
+		r.changes = append(r.changes, Note{Text: fmt.Sprintf("Waits at most %d ms for a lock that stops others. If a slow query is in the way, it lets them go on, "+
+			"and tries again a second later, for up to %d minutes.", wait.Milliseconds(), attempts/60)})
 	}
 	plan := Plan{Changes: r.changes, Advice: r.advice}
 	if len(r.changes) == 0 {
@@ -63,7 +71,7 @@ func Safer(file string, steps []runner.Step, facts Facts) (Plan, error) {
 		plan.Changes = append(plan.Changes, Note{Text: "Each statement is saved on its own, not in one transaction. " +
 			"If one of them fails, the ones before it stay, so continue from there."})
 	}
-	plan.SQL = write(file, statements, pieces)
+	plan.SQL = write(file, statements, pieces, wait)
 	return plan, nil
 }
 

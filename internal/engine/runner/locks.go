@@ -86,16 +86,24 @@ type watcher struct {
 	pid    uint32 // the migration's server process
 	tables map[uint32]string
 	step   atomic.Int64 // the step that is running
+	looked time.Time    // the last time
 
 	// Filled while watching. Read them only after watch has returned.
 	locks  map[int64]map[string]*seenLock
 	waits  map[int64]map[waitKey]*Wait
-	queued map[int64]time.Duration // how long the migration itself had to wait
+	queued map[int64]queue // what the migration itself had to wait for
+}
+
+type queue struct {
+	table   string
+	longest time.Duration
 }
 
 type seenLock struct {
 	mode        Mode
-	first, last time.Time
+	first, last time.Time // of the latest period without a gap
+	longest     time.Duration
+	gaps        bool // somebody else could have the table in between
 }
 
 type waitKey struct {
@@ -155,7 +163,9 @@ func (w *watcher) look(ctx context.Context, oids []uint32) error {
 		table, known := w.tables[oid]
 		mode, age := parseMode(modeName), time.Duration(seconds*float64(time.Second))
 		if what == "wants" {
-			w.queued[step] = max(w.queued[step], age)
+			if q := w.queued[step]; age > q.longest {
+				w.queued[step] = queue{table, age}
+			}
 		}
 		if !known {
 			return nil
@@ -169,9 +179,14 @@ func (w *watcher) look(ctx context.Context, oids []uint32) error {
 			return nil
 		}
 		seen := child(w.locks, step, table, func() *seenLock { return &seenLock{first: now.Add(-age)} })
+		if !seen.last.IsZero() && seen.last.Before(w.looked) {
+			seen.first, seen.gaps = now.Add(-age), true
+		}
 		seen.mode, seen.last = max(seen.mode, mode), now
+		seen.longest = max(seen.longest, now.Sub(seen.first))
 		return nil
 	})
+	w.looked = now
 	return err //nolint:wrapcheck // the caller adds the context
 }
 

@@ -13,6 +13,7 @@ export const usualConditions: Conditions = {
   twoSizes: true,
   riskyMs: 200,
   dangerousMs: 1_000,
+  slowQuerySeconds: 0,
 };
 
 export const toConditions = (settings?: RehearsalSettings): Conditions => ({
@@ -26,6 +27,7 @@ const rowChoices = [
   { value: "1000000", label: "1M" },
   { value: "5000000", label: "5M" },
 ];
+const slowChoices = [0, 5, 10, 20].map((n) => ({ value: String(n), label: n ? `${n} s` : "None" }));
 const versions = ["14", "15", "16", "17"].map((v) => ({ value: v, label: v }));
 
 type ConditionFieldsProps = { value: Conditions; onChange: (value: Conditions) => void };
@@ -38,6 +40,11 @@ export function ConditionFields({ value, onChange }: ConditionFieldsProps) {
   const rowOptions = rowChoices.some((c) => c.value === rows)
     ? rowChoices
     : [{ value: rows, label: value.rows.toLocaleString("en") }, ...rowChoices];
+
+  const slow = String(value.slowQuerySeconds);
+  const slowOptions = slowChoices.some((c) => c.value === slow)
+    ? slowChoices
+    : [...slowChoices, { value: slow, label: `${slow} s` }];
 
   return (
     <>
@@ -69,6 +76,18 @@ export function ConditionFields({ value, onChange }: ConditionFieldsProps) {
           onValueChange={([rate]) => change({ trafficRate: rate ?? value.trafficRate })}
           showValue
           className="mb-1"
+        />
+      </Field>
+      <Field
+        label="A slow query at the same time"
+        hint="Somebody runs a report when the migration starts. Even a quick change can then stop everyone."
+      >
+        <SegmentedControl
+          aria-label="A slow query at the same time"
+          options={slowOptions}
+          defaultValue="0"
+          value={slow}
+          onValueChange={(next) => change({ slowQuerySeconds: Number(next) })}
         />
       </Field>
       <div className="flex flex-col gap-4 border-t border-border pt-4">

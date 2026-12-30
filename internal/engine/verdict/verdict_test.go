@@ -51,6 +51,19 @@ func TestJudgeMigration(t *testing.T) {
 			{Locks: lock(accessExclusive, 5*ms), LockTimeout: true},
 			{At: 10 * ms, Work: read(5000)},
 		}}, Safe, ""},
+		"queue behind a slow query": {
+			runner.Result{SlowQuery: 9 * time.Second, Steps: []runner.Step{
+				{Took: 5004 * ms, Queued: 5 * time.Second, QueuedFor: "orders", Locks: lock(accessExclusive, 5004*ms)},
+			}}, Dangerous, "waited 5s for a slow query on orders, and everyone who needs orders waited behind it. Its own work took only 4ms",
+		},
+		"queue that stops nobody": {
+			runner.Result{SlowQuery: 9 * time.Second, Steps: []runner.Step{
+				{Took: 5004 * ms, Queued: 5 * time.Second, QueuedFor: "orders", Locks: lock(rowExclusive, 5004*ms)},
+			}}, Safe, "",
+		},
+		"gives up": {
+			runner.Result{SlowQuery: 9 * time.Second, Problem: "line 1: canceling statement due to lock timeout (55P03)", Steps: []runner.Step{{}}}, Risky, "This gives up",
+		},
 		"many changes": {
 			runner.Result{Steps: []runner.Step{{Work: []runner.Work{{Table: "orders", Changed: 4000}}}}}, Risky, "changes 4000 rows of orders",
 		},

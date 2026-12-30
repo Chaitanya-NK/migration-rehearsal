@@ -1082,6 +1082,12 @@ components:
             A migration that makes others wait for this many milliseconds is dangerous. Two things are dangerous whatever
             the limit is: a migration that fails, and a lock that lasts longer when the table grows.
           default: 1000
+        slowQuerySeconds:
+          type: integer
+          description: |
+            How long somebody else runs a slow query on every table when the migration starts. At most 25. A statement
+            that waits for it makes everyone else wait too. 0 means that there is no such query.
+          default: 0
     RehearsalSummary:
       type: object
       required: [id, name, status, longestWaitMs, createdAt]
@@ -1191,6 +1197,7 @@ components:
         tables:
           type: array
           items: { $ref: "#/components/schemas/TableReport" }
+        slowQueryMs: { type: number, format: double, description: "How long the slow query ran, counted from the start of the migration. Missing if there was none." }
         safer: { $ref: "#/components/schemas/SaferVersion" }
         growth: { $ref: "#/components/schemas/Growth" }
     Growth:

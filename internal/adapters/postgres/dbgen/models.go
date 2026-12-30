@@ -90,19 +90,20 @@ type Organization struct {
 
 // One for each production database. The settings are where a new rehearsal starts.
 type Project struct {
-	ID              uuid.UUID
-	OrgID           uuid.UUID
-	Name            string
-	PostgresVersion int32
-	TableRows       int64
-	TrafficRate     int32
-	OneTransaction  bool
-	Safer           bool
-	TwoSizes        bool
-	CreatedBy       *uuid.UUID
-	CreatedAt       time.Time
-	RiskyMs         int32
-	DangerousMs     int32
+	ID               uuid.UUID
+	OrgID            uuid.UUID
+	Name             string
+	PostgresVersion  int32
+	TableRows        int64
+	TrafficRate      int32
+	OneTransaction   bool
+	Safer            bool
+	TwoSizes         bool
+	CreatedBy        *uuid.UUID
+	CreatedAt        time.Time
+	RiskyMs          int32
+	DangerousMs      int32
+	SlowQuerySeconds int32
 }
 
 // Where the migrations of a project are. A worker looks there for pull requests.
@@ -189,6 +190,8 @@ type Rehearsal struct {
 	RiskyMs int32
 	// A migration that makes others wait for this long is dangerous.
 	DangerousMs int32
+	// How long somebody else runs a slow query when the migration starts. 0 means that nobody does.
+	SlowQuerySeconds int32
 }
 
 // What happened during the latest attempt at a rehearsal, in order.

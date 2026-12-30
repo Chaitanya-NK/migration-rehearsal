@@ -45,7 +45,8 @@ func (s Rehearsals) Create(ctx context.Context, r rehearsal.Rehearsal) error {
 		TableRows:       r.Settings.Rows, OneTransaction: r.Settings.OneTransaction, CreatedAt: r.CreatedAt,
 		Safer: r.Settings.Safer, SaferOf: saferOf, TwoSizes: r.Settings.TwoSizes,
 		RiskyMs: int32(r.Settings.RiskyMs), DangerousMs: int32(r.Settings.DangerousMs), //nolint:gosec // validated, so they are small
-		OrgID: orgID, CreatedBy: createdBy, ProjectID: projectID,
+		SlowQuerySeconds: int32(r.Settings.SlowQuerySeconds), //nolint:gosec // validated, so it is small
+		OrgID:            orgID, CreatedBy: createdBy, ProjectID: projectID,
 	})
 	if err != nil {
 		return fmt.Errorf("save rehearsal: %w", err)
@@ -216,7 +217,7 @@ func toRehearsal(row dbgen.Rehearsal) rehearsal.Rehearsal {
 			Settings: rehearsal.Settings{
 				PostgresVersion: int(row.PostgresVersion), Rows: row.TableRows,
 				TrafficRate: int(row.TrafficRate), OneTransaction: row.OneTransaction, Safer: row.Safer, TwoSizes: row.TwoSizes,
-				RiskyMs: int(row.RiskyMs), DangerousMs: int(row.DangerousMs),
+				RiskyMs: int(row.RiskyMs), DangerousMs: int(row.DangerousMs), SlowQuerySeconds: int(row.SlowQuerySeconds),
 			},
 		},
 	}

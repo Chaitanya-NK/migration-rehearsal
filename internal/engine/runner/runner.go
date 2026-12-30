@@ -30,9 +30,12 @@ type Step struct {
 	Statement
 	At     time.Duration // since Result.Start
 	Took   time.Duration
-	Queued time.Duration // the part of Took that it waited for a lock itself
-	Locks  []Lock
-	Waits  []Wait
+	Queued time.Duration // the longest that it waited for a lock itself
+	// QueuedFor is the table of that lock. It is empty if Queued is 0, or if it waited
+	// for something else, such as the end of another transaction.
+	QueuedFor string
+	Locks     []Lock
+	Waits     []Wait
 	// Work on tables that existed before. A step that must run outside a
 	// transaction does not report it.
 	Work        []Work
@@ -52,7 +55,13 @@ type Result struct {
 	Took    time.Duration
 	Steps   []Step
 	Problem string // why the migration failed; empty if it worked
+	// SlowQuery is how long somebody else's slow query was running, counted from the
+	// start of the migration. It is 0 if there was none.
+	SlowQuery time.Duration
 }
+
+// GaveUp reports whether the migration stopped because its lock_timeout was over.
+func (r Result) GaveUp() bool { return strings.HasSuffix(r.Problem, "(55P03)") }
 
 // Run runs the migration until the end, or until the first statement that fails.
 // A migration that fails is a normal result, and not an error.
@@ -74,7 +83,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 
 	w := &watcher{
 		conn: admin, pid: conn.PgConn().PID(), tables: tables,
-		locks: map[int64]map[string]*seenLock{}, waits: map[int64]map[waitKey]*Wait{}, queued: map[int64]time.Duration{},
+		locks: map[int64]map[string]*seenLock{}, waits: map[int64]map[waitKey]*Wait{}, queued: map[int64]queue{},
 	}
 	done, watched := make(chan struct{}), make(chan error, 1)
 	go func() { watched <- w.watch(ctx, done) }()
@@ -287,13 +296,20 @@ func (m *migration) addWhatTheWatcherSaw() {
 	for i := range m.result.Steps {
 		step := &m.result.Steps[i]
 		step.Waits = m.watcher.waitsOf(int64(i))
-		step.Queued = min(m.watcher.queued[int64(i)], step.Took)
+		queued := m.watcher.queued[int64(i)]
+		step.Queued, step.QueuedFor = min(queued.longest, step.Took), queued.table
+		// A step that gives up and tries again lets others go on in between.
+		for l := range step.Locks {
+			if seen := m.watcher.locks[int64(i)][step.Locks[l].Table]; seen != nil && seen.gaps {
+				step.Locks[l].For = min(step.Locks[l].For, seen.longest)
+			}
+		}
 		if !m.exact[i] {
 			for table, seen := range m.watcher.locks[int64(i)] {
 				if m.lockedEarlier(i, table, seen.mode) {
 					continue
 				}
-				step.Locks = append(step.Locks, Lock{Table: table, Mode: seen.mode, For: seen.last.Sub(seen.first)})
+				step.Locks = append(step.Locks, Lock{Table: table, Mode: seen.mode, For: seen.longest})
 			}
 		}
 		slices.SortFunc(step.Locks, func(a, b Lock) int {

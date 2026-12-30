@@ -5,6 +5,7 @@ import {
   describeTrouble,
   type Requests,
   type Statement,
+  shortSql,
   toCulprit,
   toEntries,
   toHeadline,
@@ -133,4 +134,12 @@ test("requests with trouble come first", () => {
   ]);
   expect(describeTrouble(waited)).toBe("120 requests waited, up to 5.0 s");
   expect(describeTrouble({ ...waited, kind: "failed", requests: 1 })).toBe("1 request failed");
+});
+
+test("shows what a block with retries tries", () => {
+  const block =
+    "DO $retry$\nBEGIN\n  SET LOCAL lock_timeout = '100ms';\n  FOR attempt IN 1..300 LOOP\n    BEGIN\n" +
+    "      ALTER TABLE orders\n        ADD COLUMN note text;\n      EXIT;\n    EXCEPTION WHEN lock_not_available THEN\n";
+  expect(shortSql(block)).toBe("ALTER TABLE orders ADD COLUMN note text (with retries)");
+  expect(shortSql("SELECT\n  1")).toBe("SELECT 1");
 });

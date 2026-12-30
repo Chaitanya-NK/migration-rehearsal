@@ -648,6 +648,10 @@ type RehearsalSettings struct {
 	// Safer If the migration is not safe, write a safer version and rehearse that too
 	Safer *bool `json:"safer,omitempty"`
 
+	// SlowQuerySeconds How long somebody else runs a slow query on every table when the migration starts. At most 25. A statement
+	// that waits for it makes everyone else wait too. 0 means that there is no such query.
+	SlowQuerySeconds *int `json:"slowQuerySeconds,omitempty"`
+
 	// TrafficRate Requests per second
 	TrafficRate *int `json:"trafficRate,omitempty"`
 
@@ -708,10 +712,13 @@ type Report struct {
 	Requests []RequestReport `json:"requests"`
 
 	// Safer What we suggest to do instead. Missing if the migration is safe or does not work, and in old reports.
-	Safer      *SaferVersion     `json:"safer,omitempty"`
-	Statements []StatementReport `json:"statements"`
-	Tables     []TableReport     `json:"tables"`
-	Verdict    Verdict           `json:"verdict"`
+	Safer *SaferVersion `json:"safer,omitempty"`
+
+	// SlowQueryMs How long the slow query ran, counted from the start of the migration. Missing if there was none.
+	SlowQueryMs *float64          `json:"slowQueryMs,omitempty"`
+	Statements  []StatementReport `json:"statements"`
+	Tables      []TableReport     `json:"tables"`
+	Verdict     Verdict           `json:"verdict"`
 }
 
 // Repository defines model for Repository.

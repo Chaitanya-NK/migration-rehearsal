@@ -947,6 +947,12 @@ export interface components {
              * @default 1000
              */
             dangerousMs: number;
+            /**
+             * @description How long somebody else runs a slow query on every table when the migration starts. At most 25. A statement
+             *     that waits for it makes everyone else wait too. 0 means that there is no such query.
+             * @default 0
+             */
+            slowQuerySeconds: number;
         };
         RehearsalSummary: {
             /** Format: uuid */
@@ -1044,6 +1050,11 @@ export interface components {
             statements: components["schemas"]["StatementReport"][];
             requests: components["schemas"]["RequestReport"][];
             tables: components["schemas"]["TableReport"][];
+            /**
+             * Format: double
+             * @description How long the slow query ran, counted from the start of the migration. Missing if there was none.
+             */
+            slowQueryMs?: number;
             safer?: components["schemas"]["SaferVersion"];
             growth?: components["schemas"]["Growth"];
         };

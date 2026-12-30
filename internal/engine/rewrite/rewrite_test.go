@@ -3,6 +3,7 @@ package rewrite
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
 )
@@ -22,7 +23,7 @@ func shopFacts() Facts {
 
 func plan(t *testing.T, sql string) Plan {
 	t.Helper()
-	p, err := Safer(sql, nil, shopFacts())
+	p, err := Safer(sql, nil, shopFacts(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ SELECT 1;
 					t.Fatal(err)
 				}
 				work := []runner.Work{{Table: "billing.Rows", Changed: 5000}}
-				got, err := Safer(c.sql, []runner.Step{{Statement: statements[0], Work: work}}, shopFacts())
+				got, err := Safer(c.sql, []runner.Step{{Statement: statements[0], Work: work}}, shopFacts(), 0)
 				if err != nil || got.SQL != c.want {
 					t.Errorf("got\n%s\n%v", got.SQL, err)
 				}
@@ -170,7 +171,7 @@ func TestSaferTypeChangeNeedsAFreeColumn(t *testing.T) {
 		for _, s := range statements {
 			steps = append(steps, runner.Step{Statement: s, Work: []runner.Work{{Table: "a", Read: 5000}}})
 		}
-		p, err := Safer(sql, steps, Facts{Tables: map[string]Table{"a": facts}})
+		p, err := Safer(sql, steps, Facts{Tables: map[string]Table{"a": facts}}, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -193,5 +194,40 @@ func TestSaferTypeChangeNeedsAFreeColumn(t *testing.T) {
 	// The new index is not in the facts, so we would lose it.
 	if p := change(free, "CREATE INDEX CONCURRENTLY i ON a (n); "+sql); p.SQL != "" || len(p.Advice) != 1 {
 		t.Errorf("got %+v, want only advice", p)
+	}
+}
+
+// A block tries again. The integration tests check that it stops nobody.
+func TestRetry(t *testing.T) {
+	const sql = "-- For the shop.\nCREATE TABLE notes (id int);\nCREATE FUNCTION f() RETURNS text LANGUAGE sql AS $retry$ SELECT 'x' $retry$;\nALTER TABLE orders ADD COLUMN x int;\nCREATE INDEX a ON orders (x);"
+	got, err := Safer(sql, nil, shopFacts(), 100*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `-- For the shop.
+CREATE TABLE notes (id int);
+CREATE FUNCTION f() RETURNS text LANGUAGE sql AS $retry$ SELECT 'x' $retry$;
+DO $retry$
+BEGIN
+  SET LOCAL lock_timeout = '100ms';
+  FOR attempt IN 1..300 LOOP
+    BEGIN
+      ALTER TABLE orders ADD COLUMN x int;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      IF attempt = 300 THEN RAISE; END IF;
+      PERFORM pg_sleep(1); -- the others go on
+    END;
+  END LOOP;
+END $retry$;
+
+-- Writes go on while this builds.
+CREATE INDEX CONCURRENTLY a ON orders (x);
+`
+	if got.SQL != want {
+		t.Errorf("got\n%s\nwant\n%s", got.SQL, want)
+	}
+	if _, err := runner.Split(got.SQL); err != nil {
+		t.Error(err)
 	}
 }
