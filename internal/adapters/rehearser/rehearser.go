@@ -107,7 +107,8 @@ func (r Rehearser) run(ctx context.Context, spec rehearsal.Spec, rows int64, on 
 			Risky:     time.Duration(spec.Settings.RiskyMs) * time.Millisecond,
 			Dangerous: time.Duration(spec.Settings.DangerousMs) * time.Millisecond,
 		},
-		On: on,
+		SlowQuery: time.Duration(spec.Settings.SlowQuerySeconds) * time.Second,
+		On:        on,
 	})
 	var bad *pipeline.InputError
 	if errors.As(err, &bad) {
@@ -162,6 +163,7 @@ func toReport(out pipeline.Outcome) rehearsal.Report {
 		report.Tables = append(report.Tables, rehearsal.TableReport{Name: t.Table, Rows: t.Rows})
 	}
 	report.Safer = toSafer(out.Safer)
+	report.SlowQueryMs = ms(out.Migration.SlowQuery)
 	return report
 }
 

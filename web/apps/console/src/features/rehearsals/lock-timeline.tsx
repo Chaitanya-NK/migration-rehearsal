@@ -3,7 +3,15 @@ import type { Report } from "@rehearsal/api-client";
 import { Tooltip } from "@rehearsal/ui";
 import { Card } from "@/lib/card";
 import { duration } from "@/lib/format";
-import { byTrouble, describeTrouble, requestName, toCulprit, toTicks, toWindow } from "./report";
+import {
+  byTrouble,
+  describeTrouble,
+  requestName,
+  shortSql,
+  toCulprit,
+  toTicks,
+  toWindow,
+} from "./report";
 
 type LockTimelineProps = {
   report: Report;
@@ -55,16 +63,27 @@ export function LockTimeline({ report, onOpen }: LockTimelineProps) {
             s.line === 0 ? null : (
               <Bar
                 key={i}
-                hint={`${s.sql.split("\n")[0]}, ${duration(s.tookMs)}`}
+                hint={`${shortSql(s.sql)}, ${duration(s.tookMs)}`}
                 style={place(s.startedMs, s.startedMs + s.tookMs)}
                 className={`bg-foreground text-background ring-1 ring-surface ${at(s.tookMs) - at(0) < 1 ? "z-10" : ""}`}
                 onClick={() => onOpen(i + 1)}
               >
-                {s.sql}
+                {shortSql(s.sql)}
               </Bar>
             ),
           )}
         </Lane>
+        {report.slowQueryMs ? (
+          <Lane name="A slow query of somebody else">
+            <Bar
+              hint={`A slow query on every table, for ${duration(report.slowQueryMs)}`}
+              style={place(window.from, report.slowQueryMs)}
+              className="cursor-default bg-warning text-background"
+            >
+              reads every table
+            </Bar>
+          </Lane>
+        ) : null}
         {byTrouble(report.requests).map((r) => (
           <Lane key={requestName(r)} name={requestName(r)}>
             <span className="absolute inset-x-0 inset-y-[5px] rounded-md bg-accent-soft" />
@@ -97,7 +116,7 @@ export function LockTimeline({ report, onOpen }: LockTimelineProps) {
   );
 }
 
-const firstWords = (sql: string) => sql.split(/\s+/).slice(0, 3).join(" ");
+const firstWords = (sql: string) => shortSql(sql).split(/\s+/).slice(0, 3).join(" ");
 
 function Key({
   children,

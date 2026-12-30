@@ -52,32 +52,33 @@ const createRehearsal = `-- name: CreateRehearsal :exec
 WITH created AS (
     INSERT INTO rehearsals (
         id, name, status, schema_sql, migration_sql, postgres_version, table_rows, traffic_rate, one_transaction, created_at,
-        safer, safer_of, two_sizes, org_id, created_by, project_id, risky_ms, dangerous_ms
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+        safer, safer_of, two_sizes, org_id, created_by, project_id, risky_ms, dangerous_ms, slow_query_seconds
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
     RETURNING id
 )
 INSERT INTO rehearsal_jobs (rehearsal_id) SELECT id FROM created
 `
 
 type CreateRehearsalParams struct {
-	ID              uuid.UUID
-	Name            string
-	Status          string
-	SchemaSql       string
-	MigrationSql    string
-	PostgresVersion int32
-	TableRows       int64
-	TrafficRate     int32
-	OneTransaction  bool
-	CreatedAt       time.Time
-	Safer           bool
-	SaferOf         *uuid.UUID
-	TwoSizes        bool
-	OrgID           uuid.UUID
-	CreatedBy       *uuid.UUID
-	ProjectID       *uuid.UUID
-	RiskyMs         int32
-	DangerousMs     int32
+	ID               uuid.UUID
+	Name             string
+	Status           string
+	SchemaSql        string
+	MigrationSql     string
+	PostgresVersion  int32
+	TableRows        int64
+	TrafficRate      int32
+	OneTransaction   bool
+	CreatedAt        time.Time
+	Safer            bool
+	SaferOf          *uuid.UUID
+	TwoSizes         bool
+	OrgID            uuid.UUID
+	CreatedBy        *uuid.UUID
+	ProjectID        *uuid.UUID
+	RiskyMs          int32
+	DangerousMs      int32
+	SlowQuerySeconds int32
 }
 
 // Every query that a person can reach takes an organization.
@@ -102,12 +103,13 @@ func (q *Queries) CreateRehearsal(ctx context.Context, arg CreateRehearsalParams
 		arg.ProjectID,
 		arg.RiskyMs,
 		arg.DangerousMs,
+		arg.SlowQuerySeconds,
 	)
 	return err
 }
 
 const getRehearsal = `-- name: GetRehearsal :one
-SELECT r.id, r.name, r.status, r.schema_sql, r.migration_sql, r.postgres_version, r.table_rows, r.traffic_rate, r.one_transaction, r.created_at, r.started_at, r.finished_at, r.verdict, r.problem, r.longest_wait_ms, r.safer, r.safer_of, r.two_sizes, r.org_id, r.created_by, r.project_id, r.risky_ms, r.dangerous_ms, coalesce(
+SELECT r.id, r.name, r.status, r.schema_sql, r.migration_sql, r.postgres_version, r.table_rows, r.traffic_rate, r.one_transaction, r.created_at, r.started_at, r.finished_at, r.verdict, r.problem, r.longest_wait_ms, r.safer, r.safer_of, r.two_sizes, r.org_id, r.created_by, r.project_id, r.risky_ms, r.dangerous_ms, r.slow_query_seconds, coalesce(
     (SELECT s.id FROM rehearsals s WHERE s.safer_of = r.id ORDER BY s.id DESC LIMIT 1),
     '00000000-0000-0000-0000-000000000000'
 )::uuid AS safer_id, coalesce(p.name, '')::text AS project,
@@ -159,6 +161,7 @@ func (q *Queries) GetRehearsal(ctx context.Context, arg GetRehearsalParams) (Get
 		&i.Rehearsal.ProjectID,
 		&i.Rehearsal.RiskyMs,
 		&i.Rehearsal.DangerousMs,
+		&i.Rehearsal.SlowQuerySeconds,
 		&i.SaferID,
 		&i.Project,
 		&i.Repository,

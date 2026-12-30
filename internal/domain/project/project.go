@@ -98,6 +98,7 @@ func (p Project) Changes(next Project) string {
 	note(a.OneTransaction != b.OneTransaction, "one transaction %s", onOff(b.OneTransaction))
 	note(a.Safer != b.Safer, "safer version %s", onOff(b.Safer))
 	note(a.TwoSizes != b.TwoSizes, "two sizes %s", onOff(b.TwoSizes))
+	note(a.SlowQuerySeconds != b.SlowQuerySeconds, "slow query of %d s", b.SlowQuerySeconds)
 	return strings.Join(out, ", ")
 }
 

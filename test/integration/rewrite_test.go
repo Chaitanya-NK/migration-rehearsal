@@ -115,7 +115,7 @@ COMMENT ON COLUMN customers.full_name IS 'It''s the name';`
 			if original.Problem != "" {
 				t.Fatal(original.Problem)
 			}
-			plan, err := rewrite.Safer(c.sql, original.Steps, facts)
+			plan, err := rewrite.Safer(c.sql, original.Steps, facts, 0)
 			if err != nil || plan.SQL == "" || len(plan.Advice) > 0 {
 				t.Fatalf("got no complete plan: %+v, %v", plan, err)
 			}

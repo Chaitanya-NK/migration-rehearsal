@@ -33,7 +33,13 @@ type Settings struct {
 	// A migration that makes others wait for this long is risky or dangerous.
 	RiskyMs     int
 	DangerousMs int
+	// SlowQuerySeconds is how long somebody else runs a slow query on every table when
+	// the migration starts. 0 means that nobody does.
+	SlowQuerySeconds int
 }
+
+// MaxSlowQuery is shorter than the time after which a waiting request fails.
+const MaxSlowQuery = 25 * time.Second
 
 // DefaultSettings are used for everything that the user leaves out.
 func DefaultSettings() Settings {
@@ -160,6 +166,7 @@ func (s Settings) Validate() error {
 	errs.check(s.Rows >= 1 && s.Rows <= maxRows, "Choose between 1 and %d rows.", maxRows)
 	errs.check(s.TrafficRate >= 1 && s.TrafficRate <= maxTraffic, "Choose between 1 and %d requests per second.", maxTraffic)
 	errs.check(s.RiskyMs >= minLimitMs && s.DangerousMs <= maxLimitMs, "Choose limits between %d and %d milliseconds.", minLimitMs, maxLimitMs)
+	errs.check(s.SlowQuerySeconds >= 0 && s.SlowQuerySeconds <= int(MaxSlowQuery.Seconds()), "The slow query can take at most %.0f seconds.", MaxSlowQuery.Seconds())
 	errs.check(s.RiskyMs <= s.DangerousMs, "The limit for Dangerous cannot be below the one for Risky.")
 	return errors.Join(errs...)
 }

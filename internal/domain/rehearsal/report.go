@@ -18,6 +18,9 @@ type Report struct {
 	Statements []StatementReport `json:"statements"`
 	Requests   []RequestReport   `json:"requests"`
 	Tables     []TableReport     `json:"tables"`
+	// SlowQueryMs is how long somebody else's slow query ran, counted from the start of
+	// the migration. It is missing if there was none.
+	SlowQueryMs float64 `json:"slowQueryMs,omitempty"`
 	// Safer is missing if the migration is safe or does not work.
 	Safer *Safer `json:"safer,omitempty"`
 	// Growth is missing if there was only one size.

@@ -11,6 +11,7 @@ A migration can be correct and still take your site down: while it changes a tab
 ## What it does
 
 - **Measures instead of guessing.** It fills the tables with up to 5 million generated rows, sends reads and writes, and watches every lock.
+- **Finds the wait that nobody expects.** Even a change of a few milliseconds stops everyone if [a slow query](docs/test-conditions.md) is in its way.
 - **Never needs your data.** You give it a schema. It makes up the rows.
 - **Writes safer migrations.** For example, it changes rows in small groups, and builds indexes without stopping writes. Then it rehearses its own version, and shows both side by side.
 - **Checks pull requests.** It finds new migrations in a GitHub repository, rehearses them, and shows the verdict next to your other checks.
@@ -41,6 +42,8 @@ Or stay in the terminal. This needs only Docker and Go:
 go run ./cmd/rehearse run --schema test/scenarios/shop/schema.sql --one-transaction --safer test/scenarios/shop/add_column.sql
 ```
 
+Add `--slow-query 10s` to see what happens while somebody else runs a slow report.
+
 ## What it cannot tell you
 
 A rehearsal is an estimate. Your production has other hardware, other data and other traffic, so the times will differ. What it does show reliably is which statements stop whom, and whether that grows with the table.
@@ -55,6 +58,7 @@ It does not support migrations that need superuser rights or extensions that the
 | Check the migrations in pull requests | [Checks on pull requests](docs/github-pull-requests.md)                                                          |
 | Use it in my own CI                   | [API tokens](docs/api-tokens.md)                                                                                 |
 | Run it for my team                    | [The server](docs/server.md), [secrets](docs/secrets.md), [emails](docs/email.md) and [backups](docs/backups.md) |
+| Make a rehearsal more like production | [Test conditions](docs/test-conditions.md)                                                                       |
 | Change a setting                      | [Settings](docs/settings.md)                                                                                     |
 | Check commits and deploy with Jenkins | [Jenkins](docs/jenkins.md)                                                                                       |
 | Change the code                       | [Contributing](CONTRIBUTING.md)                                                                                  |

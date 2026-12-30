@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/adapters/docker"
+	"github.com/Chaitanya-NK/migration-rehearsal/internal/domain/rehearsal"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/pipeline"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/rewrite"
 	"github.com/Chaitanya-NK/migration-rehearsal/internal/engine/runner"
@@ -25,6 +26,7 @@ func rehearse(ctx context.Context, args []string, out io.Writer) error {
 	rate := flags.Int("traffic", 200, "requests per second to send")
 	safer := flags.Bool("safer", false, "if the migration is risky, write a safer version and rehearse that too")
 	one := flags.Bool("one-transaction", false, "run the whole file in one transaction, as many tools do")
+	slow := flags.Duration("slow-query", 0, "run a slow query on every table for this long, such as 10s, when the migration starts")
 	limits := verdict.DefaultLimits()
 	flags.DurationVar(&limits.Risky, "risky", limits.Risky, "how long others may wait before it is risky")
 	flags.DurationVar(&limits.Dangerous, "dangerous", limits.Dangerous, "how long others may wait before it is dangerous")
@@ -36,6 +38,9 @@ func rehearse(ctx context.Context, args []string, out io.Writer) error {
 	}
 	if limits.Risky <= 0 || limits.Risky > limits.Dangerous {
 		return errors.New("--risky must be above zero, and not above --dangerous")
+	}
+	if *slow < 0 || *slow > rehearsal.MaxSlowQuery {
+		return fmt.Errorf("--slow-query can be at most %s", rehearsal.MaxSlowQuery)
 	}
 	file, err := os.ReadFile(flags.Arg(0))
 	if err != nil {
@@ -51,7 +56,7 @@ func rehearse(ctx context.Context, args []string, out io.Writer) error {
 	}
 
 	in := pipeline.Input{
-		Schema: string(schema), Migration: string(file), Rows: *rows, TrafficRate: *rate, OneTransaction: *one, Limits: limits,
+		Schema: string(schema), Migration: string(file), Rows: *rows, TrafficRate: *rate, OneTransaction: *one, Limits: limits, SlowQuery: *slow,
 		On: func(e pipeline.Event) {
 			if e.Text != "" {
 				_, _ = fmt.Fprintln(out, "  "+e.Text)

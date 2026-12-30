@@ -111,6 +111,7 @@ const earlier = {
     oneTransaction: true,
     safer: false,
     twoSizes: true,
+    slowQuerySeconds: 0,
     riskyMs: 200,
     dangerousMs: 1_000,
   },

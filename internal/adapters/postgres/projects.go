@@ -43,6 +43,7 @@ func (s Projects) Create(ctx context.Context, p project.Project, schema project.
 			TrafficRate:     int32(set.TrafficRate),     //nolint:gosec // validated, so it is small
 			TableRows:       set.Rows, OneTransaction: set.OneTransaction, Safer: set.Safer, TwoSizes: set.TwoSizes,
 			RiskyMs: int32(set.RiskyMs), DangerousMs: int32(set.DangerousMs), //nolint:gosec // validated, so they are small
+			SlowQuerySeconds: int32(set.SlowQuerySeconds), //nolint:gosec // validated, so it is small
 		})
 		if err != nil {
 			return nameTaken("save the project", err)
@@ -154,6 +155,7 @@ func (s Projects) Update(ctx context.Context, p project.Project) (bool, error) {
 		TrafficRate:     int32(set.TrafficRate),     //nolint:gosec // validated, so it is small
 		TableRows:       set.Rows, OneTransaction: set.OneTransaction, Safer: set.Safer, TwoSizes: set.TwoSizes,
 		RiskyMs: int32(set.RiskyMs), DangerousMs: int32(set.DangerousMs), //nolint:gosec // validated, so they are small
+		SlowQuerySeconds: int32(set.SlowQuerySeconds), //nolint:gosec // validated, so it is small
 	})
 	if err != nil {
 		return false, nameTaken("change the project", err)
@@ -230,7 +232,7 @@ func toProject(row dbgen.Project) project.Project {
 		Settings: rehearsal.Settings{
 			PostgresVersion: int(row.PostgresVersion), Rows: row.TableRows, TrafficRate: int(row.TrafficRate),
 			OneTransaction: row.OneTransaction, Safer: row.Safer, TwoSizes: row.TwoSizes,
-			RiskyMs: int(row.RiskyMs), DangerousMs: int(row.DangerousMs),
+			RiskyMs: int(row.RiskyMs), DangerousMs: int(row.DangerousMs), SlowQuerySeconds: int(row.SlowQuerySeconds),
 		},
 	}
 }

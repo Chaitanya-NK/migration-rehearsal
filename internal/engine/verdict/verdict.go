@@ -62,11 +62,15 @@ func DefaultLimits() Limits { return Limits{Risky: 200 * time.Millisecond, Dange
 // Judge looks at the migration, and at the traffic that ran at the same time.
 func Judge(result runner.Result, trafficStarted time.Time, samples []traffic.Sample, limits Limits) Report {
 	var report Report
-	if result.Problem != "" {
+	if result.Problem != "" && result.SlowQuery > 0 && result.GaveUp() {
+		report.add(Risky, len(result.Steps)-1, "This gives up, because the slow query is still using the table. That protects the others, but the migration is not done: "+
+			"the statements before this one stay, unless they are in the same transaction. Try again until it works.")
+	} else if result.Problem != "" {
 		// It stops at the first problem, so that is the last step.
 		report.add(Dangerous, len(result.Steps)-1, "The migration fails: %s%s", result.Problem, wrongSchema(result.Problem))
 	}
-	report.judgeLocks(result.Steps, limits)
+	report.judgeQueue(result, limits)
+	report.judgeLocks(result, limits)
 	report.judgeChanges(result.Steps, limits)
 	report.judgeTraffic(samples, result.Start.Sub(trafficStarted), result)
 
@@ -100,21 +104,26 @@ func (r *Report) add(level Level, step int, format string, args ...any) {
 // judgeLocks looks for locks that stop others. A short one is fine, unless it
 // lasts while the migration works through many rows. Then its length depends on
 // the size of the table, and the rehearsal may be much kinder than production.
-func (r *Report) judgeLocks(steps []runner.Step, limits Limits) {
+func (r *Report) judgeLocks(result runner.Result, limits Limits) {
+	steps := result.Steps
 	patient := -1 // a step that could wait for its lock forever
 	for i, step := range steps {
 		for _, lock := range step.Locks {
 			if !lock.Mode.BlocksWrites() {
 				continue
 			}
-			if !step.LockTimeout && patient < 0 {
+			if !step.LockTimeout && patient < 0 && result.SlowQuery == 0 {
 				patient = i
 			}
 			stops := "writes to " + lock.Table
 			if lock.Mode.BlocksReads() {
 				stops = "reads and writes on " + lock.Table
 			}
-			took := round(lock.For)
+			held := lock.For
+			if result.SlowQuery > 0 && step.QueuedFor == lock.Table {
+				held -= min(held, step.Queued) // judgeQueue has said this already
+			}
+			took := round(held)
 			culprit, table := slowWork(steps, i, step.At+lock.For, lock.Table)
 			switch {
 			case culprit == i:
@@ -123,9 +132,9 @@ func (r *Report) judgeLocks(steps []runner.Step, limits Limits) {
 			case culprit > i:
 				r.add(Dangerous, i, "This stops %s until the transaction ends. Meanwhile, line %d goes through the rows of %s. It took %s here, and takes longer as the table grows.",
 					stops, steps[culprit].Line, table, took)
-			case lock.For >= limits.Dangerous:
+			case held >= limits.Dangerous:
 				r.add(Dangerous, i, "This stops %s for %s. The limit is %s.", stops, took, limits.Dangerous)
-			case lock.For >= limits.Risky:
+			case held >= limits.Risky:
 				r.add(Risky, i, "This stops %s for %s. The limit is %s.", stops, took, limits.Risky)
 			}
 		}
@@ -133,6 +142,33 @@ func (r *Report) judgeLocks(steps []runner.Step, limits Limits) {
 	if patient >= 0 {
 		r.add(Note, patient, "No lock_timeout is set. If a slow query is using the table, this waits for it, and everyone else waits behind this. "+
 			"With SET lock_timeout = '2s' at the top, the migration gives up instead, and you can try again.")
+	}
+}
+
+// judgeQueue looks for statements that waited for the slow query. Everyone who comes
+// later waits behind them, however quick they are.
+func (r *Report) judgeQueue(result runner.Result, limits Limits) {
+	if result.SlowQuery == 0 {
+		return
+	}
+	for i, step := range result.Steps {
+		at := slices.IndexFunc(step.Locks, func(l runner.Lock) bool { return l.Table == step.QueuedFor && l.Mode.BlocksWrites() })
+		if at < 0 || step.Queued < limits.Risky {
+			continue
+		}
+		level := Risky
+		if step.Queued >= limits.Dangerous {
+			level = Dangerous
+		}
+		who := "everyone who wants to change " + step.QueuedFor
+		if step.Locks[at].Mode.BlocksReads() {
+			who = "everyone who needs " + step.QueuedFor
+		}
+		text := fmt.Sprintf("This waited %s for a slow query on %s, and %s waited behind it.", round(step.Queued), step.QueuedFor, who)
+		if !step.LockTimeout && !result.GaveUp() {
+			text += fmt.Sprintf(" Its own work took only %s. In production, the wait lasts as long as the slowest query on the table.", round(max(step.Took-step.Queued, time.Millisecond)))
+		}
+		r.add(level, i, "%s", text)
 	}
 }
 

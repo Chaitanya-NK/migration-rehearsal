@@ -5,7 +5,7 @@ import { Card } from "@/lib/card";
 import { count, duration, exactTime } from "@/lib/format";
 import { GrowthCard } from "./growth-card";
 import { LockTimeline } from "./lock-timeline";
-import { type Entry, longestWait, toEntries, toHeadline, toMarkedLines } from "./report";
+import { type Entry, longestWait, shortSql, toEntries, toHeadline, toMarkedLines } from "./report";
 import { SaferCard } from "./safer-card";
 import { StatusBadge } from "@/lib/status-badge";
 import { useReport } from "./use-report";
@@ -67,7 +67,7 @@ function Loaded({ rehearsal, report, onCompare }: ReportViewProps & { report: Re
                     <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">
                       <StatusBadge status="finished" verdict={entry.level} />
                       <span className="min-w-0 truncate font-mono text-[13px]">
-                        {entry.statement.sql.replace(/\s+/g, " ")}
+                        {shortSql(entry.statement.sql)}
                       </span>
                     </span>
                   }
@@ -197,6 +197,9 @@ function Conditions({ rehearsal, report }: { rehearsal: Rehearsal; report: Repor
           { label: "PostgreSQL", value: settings.postgresVersion },
           ...report.tables.map((t) => ({ label: t.name, value: `${count(t.rows)} rows` })),
           { label: "Traffic", value: `${count(settings.trafficRate ?? 0)} requests per second` },
+          ...(settings.slowQuerySeconds
+            ? [{ label: "Slow query", value: `${settings.slowQuerySeconds} s, on every table` }]
+            : []),
           { label: "One transaction", value: settings.oneTransaction ? "Yes" : "No" },
           { label: "Limits", value: "2 CPUs, 2 GB of memory" },
           ...(startedAt && finishedAt

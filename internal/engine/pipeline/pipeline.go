@@ -26,6 +26,9 @@ type Input struct {
 	TrafficRate    int
 	OneTransaction bool
 	Limits         verdict.Limits
+	// SlowQuery is how long somebody else runs a slow query on every table, from just
+	// before the migration on. 0 means that nobody does.
+	SlowQuery time.Duration
 	// On receives everything that happens. It must return quickly, and it can be
 	// called by two goroutines at once.
 	On func(Event)
@@ -133,12 +136,24 @@ func Run(ctx context.Context, in Input) (Outcome, error) {
 		return out, err
 	}
 	enter(StageMigration)
+	if in.SlowQuery > 0 {
+		say("Somebody starts a slow query. It uses every table for %s.", in.SlowQuery)
+		stop, err := traffic.StartSlowQuery(ctx, in.MigratorURL, in.SlowQuery)
+		if err != nil {
+			return out, fmt.Errorf("be the slow query: %w", err)
+		}
+		defer func() { _ = stop() }()
+	}
+	slowUntil := time.Now().Add(in.SlowQuery)
 	out.Migration, err = runner.Run(ctx, runner.Options{
 		MigratorURL: in.MigratorURL, AdminURL: in.AdminURL, Statements: statements, OneTransaction: in.OneTransaction,
 		OnStep: func(s runner.Statement) { say("Running %s", OneLine(s.SQL)) },
 	})
 	if err != nil {
 		return out, fmt.Errorf("run the migration: %w", err)
+	}
+	if in.SlowQuery > 0 {
+		out.Migration.SlowQuery = max(slowUntil.Sub(out.Migration.Start), 0)
 	}
 	enter(StageRecovery)
 	say("The migration has ended. Watching the traffic a little longer.")
@@ -148,7 +163,11 @@ func Run(ctx context.Context, in Input) (Outcome, error) {
 	stopReporting()
 	out.Report = verdict.Judge(out.Migration, load.Started(), samples(), in.Limits)
 	if out.Migration.Problem == "" && out.Report.Level > verdict.Note {
-		out.Safer, err = rewrite.Safer(in.Migration, out.Migration.Steps, facts)
+		wait := time.Duration(0)
+		if in.SlowQuery > 0 {
+			wait = in.Limits.Risky / 2 // so that nobody notices
+		}
+		out.Safer, err = rewrite.Safer(in.Migration, out.Migration.Steps, facts, wait)
 		if err != nil { // PostgreSQL accepted something that our parser does not know
 			out.Safer.Advice = []rewrite.Note{{Text: "We cannot suggest a safer version, because we cannot " + err.Error() + "."}}
 		}
