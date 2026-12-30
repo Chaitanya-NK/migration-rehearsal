@@ -774,6 +774,12 @@ export interface components {
         SystemStatus: {
             state: components["schemas"]["ComponentState"];
             version: string;
+            /** @description The Git commit of a release build */
+            commit?: string;
+            /** @description The number of the Production run that built it */
+            build?: string;
+            /** @description When it was built, UTC (ISO 8601) */
+            builtAt?: string;
             /** Format: date-time */
             checkedAt: string;
             components: components["schemas"]["SystemComponent"][];

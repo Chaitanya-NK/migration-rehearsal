@@ -73,3 +73,10 @@ test("covers the results while a manual check runs", async () => {
   expect(screen.queryByLabelText("Checking")).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+test("names the build of a release", async () => {
+  renderWith(() =>
+    Promise.resolve(Response.json({ ...healthy, build: "7", commit: "0123456789abcdef" })),
+  );
+  expect(await screen.findByText(/Version v0\.1\.0 \(build 7, commit 0123456\)/)).toBeTruthy();
+});

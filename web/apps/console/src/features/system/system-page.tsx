@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import type { ComponentState, SystemComponent } from "@rehearsal/api-client";
+import type { ComponentState, SystemComponent, SystemStatus } from "@rehearsal/api-client";
 import {
   Alert,
   Badge,
@@ -37,6 +37,15 @@ const time = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
 
 // The API answers in milliseconds, so the overlay stays long enough to be seen.
 const minimumCheckMs = 500;
+
+/** "v0.2.0 (build 7, commit 0123456)"; a local build has only its version. */
+function release(status: SystemStatus): string {
+  const parts = [
+    status.build ? `build ${status.build}` : null,
+    status.commit ? `commit ${status.commit.slice(0, 7)}` : null,
+  ].filter(Boolean);
+  return parts.length ? `${status.version} (${parts.join(", ")})` : status.version;
+}
 
 export function SystemPage() {
   const [checking, setChecking] = useState(false);
@@ -81,7 +90,7 @@ export function SystemPage() {
             <>
               {error ? null : (
                 <Alert {...summaries[data.state]}>
-                  Version {data.version}, checked at {time.format(new Date(data.checkedAt))}
+                  Version {release(data)}, checked at {time.format(new Date(data.checkedAt))}
                 </Alert>
               )}
               <ul className="grid gap-4 md:grid-cols-3" aria-label="Components">

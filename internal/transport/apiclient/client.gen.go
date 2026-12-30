@@ -837,7 +837,15 @@ type SystemComponent struct {
 
 // SystemStatus defines model for SystemStatus.
 type SystemStatus struct {
-	CheckedAt  time.Time         `json:"checkedAt"`
+	// Build The number of the Production run that built it
+	Build *string `json:"build,omitempty"`
+
+	// BuiltAt When it was built, UTC (ISO 8601)
+	BuiltAt   *string   `json:"builtAt,omitempty"`
+	CheckedAt time.Time `json:"checkedAt"`
+
+	// Commit The Git commit of a release build
+	Commit     *string           `json:"commit,omitempty"`
 	Components []SystemComponent `json:"components"`
 	State      ComponentState    `json:"state"`
 	Version    string            `json:"version"`

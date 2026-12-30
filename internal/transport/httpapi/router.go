@@ -96,6 +96,7 @@ func (s server) GetSystemStatus(ctx context.Context, _ oas.GetSystemStatusReques
 	out := oas.GetSystemStatus200JSONResponse{
 		State: oas.ComponentState(status.State()), Version: status.Version, CheckedAt: status.CheckedAt,
 		Components: make([]oas.SystemComponent, 0, len(status.Components)),
+		Commit:     optional(status.Commit), Build: optional(status.Build), BuiltAt: optional(status.BuiltAt),
 	}
 	for _, c := range status.Components {
 		out.Components = append(out.Components, toComponent(c))

@@ -15,6 +15,9 @@ type SystemStatus struct {
 	Now        Clock
 	Log        *slog.Logger
 	Version    string
+	Commit     string
+	Build      string
+	BuiltAt    string
 	StaleAfter time.Duration
 	Timeout    time.Duration
 }
@@ -39,6 +42,9 @@ func (s SystemStatus) Get(ctx context.Context) system.Status {
 
 	return system.Status{
 		Version:   s.Version,
+		Commit:    s.Commit,
+		Build:     s.Build,
+		BuiltAt:   s.BuiltAt,
 		CheckedAt: s.Now(),
 		Components: []system.Component{
 			{Name: system.API, State: system.Up, Detail: "Answering requests."},
