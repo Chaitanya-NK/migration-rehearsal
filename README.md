@@ -6,7 +6,7 @@ A migration can be correct and still take your site down: while it changes a tab
 
 [![The report of a dangerous migration: reads and writes on the table orders waited for 13.8 seconds, and the safer version needed 42 milliseconds.](docs/images/report.png)](docs/images/demo.mp4)
 
-**[Watch the demo](docs/images/demo.mp4)** (one minute, no sound)
+**[Open a sample report](https://rehearsal.chaitanya-nk.com/sample)** (no account needed) or **[watch the demo](docs/images/demo.mp4)** (one minute, no sound)
 
 ## What it does
 

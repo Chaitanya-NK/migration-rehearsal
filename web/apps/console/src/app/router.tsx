@@ -12,6 +12,13 @@ import { Shell } from "./shell";
 
 export const router = createBrowserRouter([
   { path: "sign-in", element: <SignInPage /> },
+  {
+    path: "sample/:version?",
+    // Most people never open it, so they do not load it either.
+    lazy: async () => ({
+      Component: (await import("@/features/rehearsals/sample-page")).SamplePage,
+    }),
+  },
   { path: "invite/:token", element: <InvitationPage /> },
   {
     element: (

@@ -20,9 +20,13 @@ export function shortSql(sql: string): string {
 export function toHeadline(report: Report): { title: string; text: string } {
   const [worst] = report.findings.filter((f) => f.level !== "note");
   if (!worst) {
+    const wait = Math.max(0, ...report.requests.map(longestWait));
     return {
       title: "This migration is safe to run",
-      text: "Nothing got in the way of the traffic during the rehearsal.",
+      text:
+        wait > 0
+          ? `The longest wait was ${duration(wait)}, which is within your limits.`
+          : "Nothing got in the way of the traffic during the rehearsal.",
     };
   }
   const failsAt = /^The migration fails: (.*)$/s.exec(worst.text);

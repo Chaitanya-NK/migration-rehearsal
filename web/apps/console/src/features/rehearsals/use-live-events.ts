@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import type { RehearsalEvent } from "@rehearsal/api-client";
 import { api } from "@/lib/api";
 import { addEvent } from "./live";
+import { useRecordedEvents } from "./recording";
 
 /**
  * Follows a rehearsal until it ends. One that is over sends its whole recording at
@@ -12,9 +13,10 @@ export function useLiveEvents(id: string, enabled: boolean, onEnd: () => void) {
   const [connected, setConnected] = useState(true);
   const [over, setOver] = useState(false);
   const end = useEffectEvent(onEnd);
+  const recorded = useRecordedEvents(id);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || recorded) return;
     return api.watchRehearsal(id, {
       onEvent: (event) => setEvents((old) => addEvent(old, event)),
       onEnd: () => {
@@ -23,6 +25,7 @@ export function useLiveEvents(id: string, enabled: boolean, onEnd: () => void) {
       },
       onConnection: setConnected,
     });
-  }, [id, enabled]);
+  }, [id, enabled, recorded]);
+  if (recorded) return { events: recorded, connected: true, over: true };
   return { events, connected, over };
 }

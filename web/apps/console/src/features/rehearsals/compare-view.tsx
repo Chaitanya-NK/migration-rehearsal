@@ -20,6 +20,7 @@ import { duration } from "@/lib/format";
 import { slowestRequest, toAnswers, toMeasures, toPrice } from "./compare";
 import { GrowthCard } from "./growth-card";
 import { Notes } from "./notes";
+import { useRehearsalPath } from "./recording";
 import { SaferStatus } from "./safer-card";
 import { StatusBadge } from "@/lib/status-badge";
 import { useLiveEvents } from "./use-live-events";
@@ -64,12 +65,13 @@ export function CompareView({ original, plan }: CompareViewProps) {
 type ResultsProps = { original: Rehearsal; safer: Rehearsal; before: Report; after: Report };
 
 function Results({ original, safer, before, after }: ResultsProps) {
+  const pathOf = useRehearsalPath();
   const same = before.verdict === after.verdict && after.verdict !== "safe";
   return (
     <>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Summary title="Original" report={before} link={`/rehearsals/${original.id}?view=report`} />
-        <Summary title="Safer version" report={after} link={`/rehearsals/${safer.id}`} />
+        <Summary title="Original" report={before} link={`${pathOf(original.id)}?view=report`} />
+        <Summary title="Safer version" report={after} link={pathOf(safer.id)} />
       </div>
       <div className="grid grid-cols-1 items-stretch gap-6 xl:grid-cols-2">
         <Answers original={original.id} safer={safer.id} />
