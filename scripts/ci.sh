@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Every check that a commit must pass. Jenkins runs these one by one, and you can run
-# them too:
+# Every check that a commit must pass. Jenkins runs them (see Jenkinsfile), and you can
+# run them too:
 #   ci.sh prepare              get the dependencies
 #   ci.sh go                   style, unit tests and programs in Go
 #   ci.sh web                  style, types, tests and build of the console
@@ -12,7 +12,6 @@
 #   ci.sh images VERSION       build the images for the server
 #   ci.sh scan VERSION         known problems in the images
 #   ci.sh push VERSION         upload the images
-#   ci.sh next patch           print the next version: patch, minor or major
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p reports
@@ -131,16 +130,5 @@ case "${1:-}" in
       docker image rm "$prefix/$service:$2" >/dev/null
     done
     ;;
-  next)
-    last="$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort --version-sort | tail -1 || true)"
-    IFS=. read -r major minor patch <<<"${last#v}"
-    case "$last:${2:-}" in
-      :patch | :minor | :major) echo v0.1.0 ;;
-      *:patch) echo "v$major.$minor.$((patch + 1))" ;;
-      *:minor) echo "v$major.$((minor + 1)).0" ;;
-      *:major) echo "v$((major + 1)).0.0" ;;
-      *) echo "Say patch, minor or major." >&2 && exit 1 ;;
-    esac
-    ;;
-  *) sed -n '2,16s/^# \{0,1\}//p' "$0" && exit 1 ;;
+  *) sed -n '2,15s/^# \{0,1\}//p' "$0" && exit 1 ;;
 esac
