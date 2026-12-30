@@ -778,7 +778,7 @@ export interface components {
             commit?: string;
             /** @description The number of the Production run that built it */
             build?: string;
-            /** @description When it was built */
+            /** @description When it was built, UTC (ISO 8601) */
             builtAt?: string;
             /** Format: date-time */
             checkedAt: string;

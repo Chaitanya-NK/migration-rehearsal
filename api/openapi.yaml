@@ -929,7 +929,7 @@ components:
         version: { type: string }
         commit: { type: string, description: The Git commit of a release build }
         build: { type: string, description: The number of the Production run that built it }
-        builtAt: { type: string, description: When it was built, UTC (ISO 8601) }
+        builtAt: { type: string, description: "When it was built, UTC (ISO 8601)" }
         checkedAt: { type: string, format: date-time }
         components:
           type: array

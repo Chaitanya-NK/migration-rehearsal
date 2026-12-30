@@ -104,14 +104,6 @@ func (s server) GetSystemStatus(ctx context.Context, _ oas.GetSystemStatusReques
 	return out, nil
 }
 
-// optional is nil for an empty value, so the JSON leaves it out.
-func optional(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
 func toComponent(c system.Component) oas.SystemComponent {
 	out := oas.SystemComponent{Name: oas.ComponentName(c.Name), State: oas.ComponentState(c.State), Detail: c.Detail}
 	if !c.LastSeenAt.IsZero() {
