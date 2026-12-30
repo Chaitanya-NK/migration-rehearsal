@@ -143,3 +143,12 @@ test("shows what a block with retries tries", () => {
   expect(shortSql(block)).toBe("ALTER TABLE orders ADD COLUMN note text (with retries)");
   expect(shortSql("SELECT\n  1")).toBe("SELECT 1");
 });
+
+test("does not hide a short wait of a safe migration", () => {
+  const short = { ...waited, toMs: 110, longestMs: 103 };
+  const safe = { ...report, verdict: "safe" as const, findings: [] };
+  expect(toHeadline({ ...safe, requests: [requests({ troubles: [short] })] }).text).toBe(
+    "The longest wait was 103 ms, which is within your limits.",
+  );
+  expect(toHeadline({ ...safe, requests: [requests({})] }).text).toMatch(/^Nothing got in the way/);
+});

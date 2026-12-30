@@ -24,12 +24,14 @@ import { RunView } from "./run-view";
 import { isActive, StatusBadge } from "@/lib/status-badge";
 import { hasSizes } from "@/lib/table-sizes";
 import { ForMembers } from "@/lib/use-me";
+import { useIsSample, useRehearsalPath } from "./recording";
 import { useLiveEvents } from "./use-live-events";
 import { useReport } from "./use-report";
 
-/** One rehearsal: its run, live or recorded, and its report. */
-export function RehearsalPage() {
-  const { id = "" } = useParams();
+/** One rehearsal: its run, live or recorded, and its report. The ID is usually in the address. */
+export function RehearsalPage({ id: given }: { id?: string }) {
+  const { id: wanted = "" } = useParams();
+  const id = given ?? wanted;
   const { data, error } = useQuery({
     queryKey: ["rehearsal", id],
     queryFn: ({ signal }) => api.rehearsal(id, signal),
@@ -60,6 +62,7 @@ const compare = { value: "compare", label: "Compare" };
 
 function Loaded({ rehearsal }: { rehearsal: Rehearsal }) {
   const { id, status, verdict, saferOf } = rehearsal;
+  const pathOf = useRehearsalPath();
   const active = isActive(status);
   // Somebody who watched the run stays there when it ends. Others want the report.
   const [watched] = useState(active);
@@ -95,7 +98,7 @@ function Loaded({ rehearsal }: { rehearsal: Rehearsal }) {
             <CancelButton id={id} />
           </ForMembers>
         ) : saferOf ? (
-          <Link to={`/rehearsals/${saferOf}?view=compare`} className={buttonVariants()}>
+          <Link to={`${pathOf(saferOf)}?view=compare`} className={buttonVariants()}>
             Compare with the original
           </Link>
         ) : (
@@ -190,11 +193,14 @@ type FrameProps = {
 
 function Frame({ rehearsal, badge, action, children }: FrameProps) {
   const { name, createdAt, settings, saferOf } = rehearsal;
-  const list = { label: "Rehearsals", href: "/" };
+  const pathOf = useRehearsalPath();
+  const list = useIsSample()
+    ? { label: "Sample", href: "/sample" }
+    : { label: "Rehearsals", href: "/" };
   return (
     <Page
       title={saferOf ? "Safer version" : name}
-      parents={saferOf ? [list, { label: name, href: `/rehearsals/${saferOf}` }] : [list]}
+      parents={saferOf ? [list, { label: name, href: pathOf(saferOf) }] : [list]}
       description={
         <span className="flex flex-wrap items-center gap-2">
           {badge}

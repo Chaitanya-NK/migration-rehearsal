@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Alert, Button, buttonVariants, GitBranchIcon, Spinner } from "@rehearsal/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Navigate, useNavigate, useSearchParams } from "react-router";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { api } from "@/lib/api";
 import { Brand } from "@/lib/brand";
 import { useMe } from "@/lib/use-me";
@@ -33,6 +33,16 @@ export function SignInPage() {
         </Alert>
       ) : null}
       <Ways next={next} />
+      <p className="border-t border-border pt-5 text-muted">
+        Just looking?{" "}
+        <Link
+          to="/sample"
+          className="font-medium text-foreground underline underline-offset-4 hover:text-accent"
+        >
+          See a sample report
+        </Link>
+        . It needs no account.
+      </p>
     </Entrance>
   );
 }
