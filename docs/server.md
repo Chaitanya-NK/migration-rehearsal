@@ -40,7 +40,7 @@ These files have the names of our own installation. Change them before you set u
 | `deploy/server/prod.env`     | the address of the site, the sender of the emails, the AWS account, the bucket and the registry |
 | `infra/dev` and `infra/prod` | the defaults in `variables.tf`, and the bucket for the state in `versions.tf`                   |
 | `scripts/ci.sh`              | the registry                                                                                    |
-| `deploy/jenkins`             | the repository in `jobs.groovy`, and the site in `production.Jenkinsfile`                       |
+| `Jenkinsfile`                | the site; the repository is in `jenkins/projects.txt` of jenkins-shared-library                 |
 | `deploy/server/known_hosts`  | delete it; `make server-trust` makes a new one                                                  |
 
 The domain of the sender must be verified in SES first.
@@ -60,7 +60,7 @@ Put its path into `.env`: `SERVER_KEY=~/.ssh/rehearsal_server`
 This needs an administrator. The file `terraform.tfvars` is yours alone, and stays out of Git.
 
 ```bash
-printf 'ssh_keys = ["%s", "%s"]\nalert_email = "%s"\n' "$(cat ~/.ssh/rehearsal_server.pub)" "$(scripts/jenkins.sh key)" you@example.com > infra/prod/terraform.tfvars
+printf 'ssh_keys = ["%s", "%s"]\nalert_email = "%s"\n' "$(cat ~/.ssh/rehearsal_server.pub)" "$(make -s -C ../jenkins-shared-library key)" you@example.com > infra/prod/terraform.tfvars
 cd infra/prod
 terraform init
 terraform plan    # read it first
