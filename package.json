@@ -20,6 +20,6 @@
     "@rehearsal/config": "workspace:*",
     "eslint": "^10.17.0",
     "prettier": "^3.10.3",
-    "typescript": "^5.9.3"
+    "typescript": "^7.1.2"
   }
 }
